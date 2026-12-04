@@ -1,181 +1,278 @@
 """
 Pharmacy endpoints.
-  GET  /pharmacy/pending  — doctor + pharmacist + owner (read)
-  POST /pharmacy/dispense — pharmacist only
+  GET  /pharmacy/pending  — doctor + pharmacist + owner (read APPROVED prescriptions)
+  POST /pharmacy/dispense — pharmacist only (strict request-bound idempotency, atomic FOR UPDATE, multi-item ledger, outbox)
 
-Every dispense (normal, substitution, or refill attempt) is audited.
+Every dispense (normal, idempotent replay, out-of-stock block, or refill attempt) is audited.
 """
 import datetime
+import json
 import logging
+import re
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 
-from app.db import get_db
+from app.domain.prescription import (
+    InsufficientStockError,
+    InvalidStateTransitionError,
+    OptimisticLockError,
+    PrescriptionStatus,
+    validate_transition,
+)
+from app.infrastructure.unit_of_work import UnitOfWork
 from app.models import DispenseRequest
-from app.services.audit import append_audit
+from app.repositories.inventory_repository import compute_request_hash
 from app.services.auth import require_role
-from app.services.inventory import check_restock, get_in_stock_medicines
-from app.services.llm import groq_chat, parse_llm_json
-from app.services.memory import recall_patient, retain_patient
+from app.services.memory import recall_patient
+from app.services.metrics import record_dispense_conflict, record_safety_block
 
 log = logging.getLogger("clinic.pharmacy")
 router = APIRouter(prefix="/pharmacy", tags=["pharmacy"])
+
+_IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
 @router.get("/pending")
 async def pharmacy_pending(
     user: dict = Depends(require_role("doctor", "pharmacist", "owner")),
 ):
-    """Return only doctor-approved prescriptions waiting for dispensing."""
-    with get_db() as conn:
-        rows = conn.execute(
-            "SELECT * FROM prescriptions WHERE status = 'pending' ORDER BY created_at DESC"
-        ).fetchall()
-    return {"pending": [dict(r) for r in rows]}
+    """Return doctor-approved prescriptions waiting for dispensing in the active tenant."""
+    with UnitOfWork(organization_id=user["organization_id"]) as uow:
+        rows = uow.prescriptions.list_by_status(PrescriptionStatus.APPROVED)
+    return {"pending": rows}
 
 
 @router.post("/dispense")
 async def pharmacy_dispense(
     req: DispenseRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: dict = Depends(require_role("pharmacist")),
 ):
-    # ── Phase 1: Read prescription + inventory ───────────────────────────────
-    with get_db() as conn:
-        rx = conn.execute(
-            "SELECT * FROM prescriptions WHERE prescription_id = ?",
-            (req.prescription_id,),
-        ).fetchone()
+    if idempotency_key is not None:
+        cleaned_key = idempotency_key.strip()
+        if not _IDEMPOTENCY_KEY_RE.match(cleaned_key):
+            raise HTTPException(422, "Invalid Idempotency-Key header format")
+        idem_key = cleaned_key
+    else:
+        idem_key = f"dispense:{req.prescription_id}"
 
+    request_hash = compute_request_hash(
+        operation="pharmacy.dispense",
+        prescription_id=req.prescription_id,
+        payload=req.model_dump(),
+    )
+
+    org_id = user["organization_id"]
+    with UnitOfWork(immediate_write=True, organization_id=org_id) as uow:
+        # 1. Reserve idempotency key transactionally (request-bound fingerprint check)
+        reserved, existing = uow.inventory.reserve_idempotency_key(
+            key=idem_key,
+            operation="pharmacy.dispense",
+            prescription_id=req.prescription_id,
+            request_hash=request_hash,
+        )
+        if not reserved:
+            uow.rollback()
+            if existing is None:
+                record_dispense_conflict()
+                raise HTTPException(409, "Idempotency key conflict")
+            if (
+                existing["operation"] != "pharmacy.dispense"
+                or existing["prescription_id"] != req.prescription_id
+                or existing["request_hash"] != request_hash
+            ):
+                record_dispense_conflict()
+                raise HTTPException(
+                    status_code=409,
+                    detail="Idempotency key already used for a different request",
+                )
+            if existing["status"] != "completed" or not existing["response_json"]:
+                record_dispense_conflict()
+                raise HTTPException(
+                    status_code=409,
+                    detail="Request with this Idempotency-Key is already in progress",
+                )
+            replayed_resp = dict(json.loads(existing["response_json"]))
+            replayed_resp["replayed"] = True
+            return replayed_resp
+
+        # 2. Load prescription and validate state machine transition (scoped to org_id)
+        rx = uow.prescriptions.get_by_id(req.prescription_id)
         if not rx:
+            uow.rollback()
             raise HTTPException(404, "Prescription not found")
 
-        rx_data       = dict(rx)
-        patient_id    = rx_data["patient_id"]
-        medicine_name = rx_data["medicine_name"]
-        dosage        = rx_data["dosage"]
+        patient_id = rx["patient_id"]
+        medicine_name = rx["medicine_name"]
+        dosage = rx["dosage"]
 
-        if rx["status"] == "fulfilled":
-            append_audit(
-                actor=user["username"], role=user["role"],
-                action="refill_attempted",
-                entity="prescription", entity_id=req.prescription_id,
-                details={"patient_id": patient_id, "medicine": medicine_name},
+        if rx["status"] == PrescriptionStatus.DISPENSED.value:
+            uow.rollback()
+            record_dispense_conflict()
+            with UnitOfWork(immediate_write=True, organization_id=org_id) as audit_uow:
+                audit_uow.add_audit(
+                    actor=user["username"],
+                    role=user["role"],
+                    action="refill_attempted",
+                    entity="prescription",
+                    entity_id=req.prescription_id,
+                    details={"patient_id": patient_id, "medicine": medicine_name},
+                )
+                audit_uow.commit()
+            raise HTTPException(409, "Prescription already dispensed")
+
+        try:
+            validate_transition(rx["status"], PrescriptionStatus.DISPENSED)
+        except InvalidStateTransitionError as exc:
+            uow.rollback()
+            record_dispense_conflict()
+            raise HTTPException(409, str(exc)) from exc
+
+        # 3. Atomically lock & decrement inventory across ALL persisted items
+        # Sort deterministically by (medicine_name, item_id) to prevent lock-order deadlocks.
+        rx_items: list[dict[str, Any]] = list(
+            rx.get("items")
+            or [
+                {
+                    "item_id": f"{req.prescription_id}_item_00",
+                    "medicine_name": medicine_name,
+                    "dosage": dosage,
+                }
+            ]
+        )
+        sorted_items = sorted(
+            rx_items,
+            key=lambda it: (str(it["medicine_name"]), str(it["item_id"])),
+        )
+        remaining_by_item: dict[str, tuple[int, int]] = {}
+        try:
+            for it in sorted_items:
+                item_med = str(it["medicine_name"])
+                item_id = str(it["item_id"])
+                mov_key = idem_key if len(sorted_items) == 1 else f"{idem_key}:{item_id}"
+                new_qty, threshold = uow.inventory.lock_and_decrement(
+                    medicine_name=item_med,
+                    prescription_id=req.prescription_id,
+                    idempotency_key=mov_key,
+                    actor=user["username"],
+                )
+                remaining_by_item[item_id] = (new_qty, threshold)
+        except InsufficientStockError as exc:
+            uow.rollback()
+            record_safety_block()
+            record_dispense_conflict()
+            with UnitOfWork(immediate_write=True, organization_id=org_id) as audit_uow:
+                audit_uow.add_audit(
+                    actor=user["username"],
+                    role=user["role"],
+                    action="dispense_blocked_out_of_stock",
+                    entity="prescription",
+                    entity_id=req.prescription_id,
+                    details={"patient_id": patient_id, "medicine": str(exc)},
+                )
+                audit_uow.commit()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        # 4. Transition prescription + all prescription_items APPROVED -> DISPENSED
+        try:
+            updated = uow.prescriptions.transition_status(
+                prescription_id=req.prescription_id,
+                expected_status=PrescriptionStatus.APPROVED,
+                target_status=PrescriptionStatus.DISPENSED,
+                expected_version=int(rx["version"]),
             )
-            return {
-                "message": "Already dispensed",
-                "prescription_id": req.prescription_id,
-            }
+        except (InvalidStateTransitionError, OptimisticLockError) as exc:
+            uow.rollback()
+            record_dispense_conflict()
+            raise HTTPException(409, str(exc)) from exc
 
-        if rx["status"] != "pending":
-            raise HTTPException(
-                400, f"Cannot dispense a prescription with status '{rx['status']}'"
+        low_warnings: list[str] = []
+        dispensed_items: list[dict[str, Any]] = []
+        for it in rx_items:
+            item_id = str(it["item_id"])
+            item_med = str(it["medicine_name"])
+            item_dose = str(it["dosage"])
+            qty_left, threshold = remaining_by_item[item_id]
+            dispensed_items.append(
+                {
+                    "item_id": item_id,
+                    "medicine_name": item_med,
+                    "dosage": item_dose,
+                    "remaining_stock": qty_left,
+                }
             )
+            if qty_left <= threshold:
+                low_warnings.append(
+                    f"⚠️ Low stock: {item_med} — {qty_left} remaining (threshold: {threshold})"
+                )
+                uow.outbox.enqueue(
+                    event_type="alert.low_stock",
+                    aggregate_id=req.prescription_id,
+                    idempotency_key=f"low_stock:{req.prescription_id}:{item_id}",
+                    payload={"medicine_name": item_med, "remaining": qty_left},
+                )
 
-        inv = conn.execute(
-            "SELECT * FROM inventory WHERE medicine_name = ?", (medicine_name,)
-        ).fetchone()
-        inv_data = dict(inv) if inv else None
+        stock_warning: str | None = "; ".join(low_warnings) if low_warnings else None
+        primary_qty = remaining_by_item[str(rx_items[0]["item_id"])][0]
 
-    dispensed_medicine = medicine_name
-    substitution       = None
-    stock_warning      = None
+        response_payload: dict[str, Any] = {
+            "prescription_id": req.prescription_id,
+            "patient_id": patient_id,
+            "dispensed_medicine": medicine_name,
+            "original_medicine": medicine_name,
+            "dosage": dosage,
+            "dispensed_items": dispensed_items,
+            "status": updated["status"],
+            "version": updated["version"],
+            "idempotency_key": idem_key,
+            "replayed": False,
+            "substitution": None,
+            "stock_warning": stock_warning,
+            "patient_context": "",
+        }
+        uow.inventory.complete_idempotency_key(
+            key=idem_key,
+            response_payload=response_payload,
+        )
 
-    if inv_data and inv_data["quantity"] > 0:
-        # ── Phase 2a: In stock — dispense ────────────────────────────────────
-        new_qty = inv_data["quantity"] - 1
-        with get_db() as conn:
-            conn.execute(
-                "UPDATE inventory SET quantity = ? WHERE medicine_name = ?",
-                (new_qty, medicine_name),
-            )
-            conn.execute(
-                "UPDATE prescriptions SET status = 'fulfilled' WHERE prescription_id = ?",
-                (req.prescription_id,),
-            )
-            conn.commit()
-
-        log.info("💊 DISPENSED │ %s │ patient=%s │ remaining=%d", medicine_name, patient_id, new_qty)
-        check_restock(medicine_name)
-
-        if new_qty <= inv_data["reorder_threshold"]:
-            stock_warning = (
-                f"⚠️ Low stock: {medicine_name} — {new_qty} remaining "
-                f"(threshold: {inv_data['reorder_threshold']})"
-            )
-
-        append_audit(
-            actor=user["username"], role=user["role"],
+        dispensed_summary = ", ".join(
+            f"{it['medicine_name']} {it['dosage']}" for it in dispensed_items
+        )
+        uow.add_audit(
+            actor=user["username"],
+            role=user["role"],
             action="prescription_dispensed",
-            entity="prescription", entity_id=req.prescription_id,
+            entity="prescription",
+            entity_id=req.prescription_id,
             details={
                 "patient_id": patient_id,
                 "medicine": medicine_name,
-                "remaining_stock": new_qty,
+                "dispensed_items": dispensed_items,
+                "remaining_stock": primary_qty,
+                "idempotency_key": idem_key,
+                "version": updated["version"],
             },
         )
-    else:
-        # ── Phase 2b: Out of stock — LLM substitution ─────────────────────────
-        in_stock = get_in_stock_medicines()
-        alt_prompt = (
-            f"'{medicine_name}' is out of stock. "
-            f"In-stock: {', '.join(in_stock)}. "
-            "Pick the best safe alternative. "
-            'Return ONLY JSON: {"substitute": "exact name", "reason": "max 12 words"}'
-        )
-        alt_response = groq_chat(
-            "You are a pharmacist AI. Return ONLY valid JSON, no markdown.",
-            alt_prompt,
-        )
-
-        try:
-            alt_result = parse_llm_json(alt_response)
-            if "alternative" in alt_result and "substitute" not in alt_result:
-                alt_result["substitute"] = alt_result.pop("alternative")
-        except Exception:
-            alt_result = {"substitute": "No suitable alternative found", "reason": alt_response[:100]}
-
-        substitution     = alt_result
-        alternative_name = alt_result.get("substitute", alt_result.get("alternative", ""))
-
-        if alternative_name:
-            with get_db() as conn:
-                alt_inv = conn.execute(
-                    "SELECT * FROM inventory WHERE medicine_name = ?", (alternative_name,)
-                ).fetchone()
-                alt_inv_data = dict(alt_inv) if alt_inv else None
-
-            if alt_inv_data and alt_inv_data["quantity"] > 0:
-                new_qty = alt_inv_data["quantity"] - 1
-                with get_db() as conn:
-                    conn.execute(
-                        "UPDATE inventory SET quantity = ? WHERE medicine_name = ?",
-                        (new_qty, alternative_name),
-                    )
-                    conn.execute(
-                        "UPDATE prescriptions SET status = 'fulfilled' WHERE prescription_id = ?",
-                        (req.prescription_id,),
-                    )
-                    conn.commit()
-                dispensed_medicine = alternative_name
-                log.info(
-                    "💊 DISPENSED (sub) │ %s → %s │ patient=%s",
-                    medicine_name, alternative_name, patient_id,
-                )
-                check_restock(alternative_name)
-
-        append_audit(
-            actor=user["username"], role=user["role"],
-            action="substitution_dispensed",
-            entity="prescription", entity_id=req.prescription_id,
-            details={
-                "patient_id": patient_id,
-                "original_medicine": medicine_name,
-                "dispensed_medicine": dispensed_medicine,
-                "reason": alt_result.get("reason", ""),
+        uow.outbox.enqueue(
+            event_type="hindsight.retain",
+            aggregate_id=req.prescription_id,
+            idempotency_key=f"dispense:{req.prescription_id}:retain",
+            payload={
+                "organization_id": org_id,
+                "patient_id": patient_id if org_id == "clinic_default" else f"{org_id}:{patient_id}",
+                "content": (
+                    f"Pharmacy dispensed on {datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%d %H:%M')}. "
+                    f"Original prescription: {dispensed_summary}. Dispensed as prescribed."
+                ),
+                "context": "pharmacy_dispense",
             },
         )
+        uow.commit()
 
-    # ── Phase 3: Recall patient context for pharmacist ───────────────────────
+    log.info("💊 DISPENSED │ %s │ items=%d │ remaining=%d", medicine_name, len(dispensed_items), primary_qty)
+
+    # Best-effort recall for pharmacist UI display (does not affect committed replay payload)
     patient_context = ""
     try:
         history_text, _ = await recall_patient(patient_id, "latest prescription and history")
@@ -183,29 +280,6 @@ async def pharmacy_dispense(
     except Exception:
         pass
 
-    # ── Phase 4: Retain dispensing event ────────────────────────────────────
-    retain_text = (
-        f"Pharmacy dispensed on {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}. "
-        f"Original prescription: {medicine_name} {dosage}. "
-    )
-    retain_text += (
-        f"Out of stock — substituted with {substitution.get('alternative', 'N/A')}. "
-        f"Reason: {substitution.get('reason', 'N/A')}."
-        if substitution
-        else "Dispensed as prescribed."
-    )
-    try:
-        await retain_patient(patient_id, retain_text, "pharmacy_dispense")
-    except Exception as exc:
-        log.error("❌ Retain after dispense failed: %s", exc)
-
-    return {
-        "prescription_id": req.prescription_id,
-        "patient_id": patient_id,
-        "dispensed_medicine": dispensed_medicine,
-        "original_medicine": medicine_name,
-        "dosage": dosage,
-        "substitution": substitution,
-        "stock_warning": stock_warning,
-        "patient_context": patient_context,
-    }
+    live_response = dict(response_payload)
+    live_response["patient_context"] = patient_context
+    return live_response

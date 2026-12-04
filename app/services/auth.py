@@ -13,14 +13,17 @@ Design principles kept here:
 """
 import datetime
 import logging
-from typing import Callable
+from collections.abc import Callable
+from typing import Any
 
+import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
+from jwt.exceptions import PyJWTError
 from passlib.context import CryptContext
 
 from app.config import settings
+from app.services.tenant_context import DEFAULT_ORG_ID, set_current_org_id
 
 log = logging.getLogger("clinic.auth")
 
@@ -32,27 +35,37 @@ _ALGORITHM = "HS256"
 # ── Password helpers ──────────────────────────────────────────────────────────
 
 def hash_password(password: str) -> str:
-    return _pwd_context.hash(password)
+    return str(_pwd_context.hash(password))
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return _pwd_context.verify(plain, hashed)
+    return bool(_pwd_context.verify(plain, hashed))
 
 
 # ── JWT helpers ───────────────────────────────────────────────────────────────
 
-def create_access_token(username: str, role: str) -> str:
-    """Create a signed JWT valid for JWT_EXPIRE_HOURS."""
-    expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
+def create_access_token(
+    username: str,
+    role: str,
+    organization_id: str = DEFAULT_ORG_ID,
+) -> str:
+    """Create a signed JWT valid for JWT_EXPIRE_HOURS carrying username, role, and org_id."""
+    expires = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
         hours=settings.JWT_EXPIRE_HOURS
     )
-    payload = {"sub": username, "role": role, "exp": expires}
-    return jwt.encode(payload, settings.JWT_SECRET, algorithm=_ALGORITHM)
+    payload = {
+        "sub": username,
+        "role": role,
+        "org_id": organization_id,
+        "exp": expires,
+    }
+    return str(jwt.encode(payload, settings.JWT_SECRET, algorithm=_ALGORITHM))
 
 
-def decode_access_token(token: str) -> dict:
-    """Decode and validate a JWT. Raises jose.JWTError on any failure."""
-    return jwt.decode(token, settings.JWT_SECRET, algorithms=[_ALGORITHM])
+def decode_access_token(token: str) -> dict[str, Any]:
+    """Decode and validate a JWT. Raises PyJWTError on any failure."""
+    decoded = jwt.decode(token, settings.JWT_SECRET, algorithms=[_ALGORITHM])
+    return dict(decoded)
 
 
 # ── FastAPI dependencies ──────────────────────────────────────────────────────
@@ -60,17 +73,18 @@ def decode_access_token(token: str) -> dict:
 async def get_current_user(token: str = Depends(_oauth2_scheme)) -> dict:
     """
     Extract and validate the Bearer JWT from the Authorization header.
-    Returns {"username": ..., "role": ...}.
-    Raises 401 on missing / invalid / expired token.
+    Derives `organization_id` strictly from the signed token claim (never from headers).
     """
     try:
         payload = decode_access_token(token)
         username: str | None = payload.get("sub")
         role: str | None = payload.get("role")
+        org_id: str = str(payload.get("org_id") or DEFAULT_ORG_ID).strip() or DEFAULT_ORG_ID
         if not username or not role:
             raise HTTPException(status_code=401, detail="Invalid token")
-        return {"username": username, "role": role}
-    except JWTError:
+        set_current_org_id(org_id)
+        return {"username": username, "role": role, "organization_id": org_id}
+    except PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
 

@@ -1,87 +1,41 @@
 """
-Hindsight memory service — recall, retain, reflect, and startup seeding.
+Hindsight memory service — delegates to typed HindsightMemoryProvider.
 
 In DEMO_MODE (no Hindsight API key) all calls are graceful no-ops that
-return empty results. This lets the full approval/dispense workflow run
-in demos and tests without any external dependencies.
+return empty results.
 """
+import hashlib
 import logging
-
-from hindsight_client import Hindsight
 
 from app.config import settings
 from app.db import is_seed_key_done, mark_seed_key_done
+from app.integrations.hindsight_provider import hindsight_provider
 
 log = logging.getLogger("clinic.memory")
 
 
-def _get_hindsight() -> Hindsight:
-    return Hindsight(
-        base_url=settings.HINDSIGHT_BASE_URL,
-        api_key=settings.HINDSIGHT_API_KEY,
-    )
+def _pid_ref(patient_id: str) -> str:
+    digest = hashlib.sha256(patient_id.encode("utf-8")).hexdigest()[:8]
+    return f"pid:{digest}(len={len(patient_id)})"
 
 
 async def recall_patient(patient_id: str, query: str) -> tuple[str, bool]:
-    """
-    Recall relevant memories for a patient from Hindsight.
-    Returns (history_text, is_new_patient).
-    In DEMO_MODE returns ("", False) without making any API call.
-    """
+    """Recall relevant memories for a patient from Hindsight."""
     if not settings.hindsight_configured:
         log.info("🔍 RECALL  │ DEMO_MODE — Hindsight not configured, returning empty")
         return "", False
-
-    h = _get_hindsight()
-    try:
-        resp = await h.arecall(bank_id=patient_id, query=query)
-        facts = [r.text for r in resp.results] if resp.results else []
-        log.info(
-            "🔍 RECALL  │ patient=%s │ query=%s │ results=%d │ facts=%s",
-            patient_id, query, len(facts), facts,
-        )
-        return ("\n".join(facts), False) if facts else ("", False)
-    except Exception as exc:
-        if "404" in str(exc) or "not found" in str(exc).lower():
-            log.info("🆕 RECALL  │ patient=%s │ Bank not found — new patient", patient_id)
-            try:
-                await h.acreate_bank(bank_id=patient_id, name=f"Patient {patient_id}")
-                log.info("🧠 Created new bank for %s", patient_id)
-            except Exception as ce:
-                log.warning(
-                    "⚠️  create_bank %s error (type=%s)", patient_id, type(ce).__name__
-                )
-            return "", True
-        log.error("❌ RECALL error │ patient=%s │ type=%s", patient_id, type(exc).__name__)
-        raise
-    finally:
-        await h.aclose()
+    return await hindsight_provider.recall(patient_id, query)
 
 
 async def retain_patient(patient_id: str, content: str, context: str) -> None:
-    """
-    Store information into Hindsight for a patient.
-    No-op in DEMO_MODE.
-    """
+    """Store information into Hindsight for a patient. No-op in DEMO_MODE."""
     if not settings.hindsight_configured:
         log.info(
-            "💾 RETAIN  │ DEMO_MODE — skipped │ patient=%s │ context=%s",
-            patient_id, context,
+            "💾 RETAIN  │ DEMO_MODE — skipped │ %s │ context=%s",
+            _pid_ref(patient_id), context,
         )
         return
-
-    h = _get_hindsight()
-    try:
-        await h.aretain(bank_id=patient_id, content=content, context=context)
-        log.info(
-            "💾 RETAIN  │ patient=%s │ context=%s │ content_preview=%.120s…",
-            patient_id, context, content,
-        )
-    except Exception as exc:
-        log.error("❌ RETAIN error │ patient=%s │ type=%s", patient_id, type(exc).__name__)
-        raise
-    finally:
-        await h.aclose()
+    await hindsight_provider.retain(patient_id, content, context)
 
 
 async def _seed_one_patient(
@@ -89,20 +43,13 @@ async def _seed_one_patient(
     name: str,
     seed_items: list[tuple[str, str]],
 ) -> None:
-    """
-    Idempotent bank seeding:
-      - Creates the Hindsight bank once (ignores "already exists").
-      - Retains each (label, content) pair exactly once, guarded by a
-        SQLite marker so restarts are safe.
-    No-op in DEMO_MODE.
-    """
+    """Idempotent bank seeding guarded by seeded_patients markers."""
     if not settings.hindsight_configured:
         log.info("🧠 DEMO_MODE — seed skipped for %s", bank_id)
         return
 
-    h = _get_hindsight()
+    h = hindsight_provider._client()
     try:
-        # Create bank (idempotent)
         try:
             await h.acreate_bank(bank_id=bank_id, name=name)
             log.info("🧠 Bank created for %s", bank_id)
@@ -116,7 +63,6 @@ async def _seed_one_patient(
                     bank_id, type(exc).__name__,
                 )
 
-        # Retain each memory block exactly once
         for label, content in seed_items:
             seed_key = f"{bank_id}:{label}"
             if is_seed_key_done(seed_key):
@@ -137,7 +83,6 @@ async def _seed_one_patient(
 
 async def seed_patient_memory() -> None:
     """Seed Hindsight banks for demo patients on startup (idempotent)."""
-    # patient_001 — Rajesh Kumar, 54, Type 2 Diabetes, penicillin allergy
     await _seed_one_patient(
         bank_id="patient_001",
         name="Patient Rajesh Kumar",
@@ -159,7 +104,6 @@ async def seed_patient_memory() -> None:
         ],
     )
 
-    # patient_002 — Meera Iyer, 29, Stage 1 Hypertension
     await _seed_one_patient(
         bank_id="patient_002",
         name="Patient Meera Iyer",
@@ -174,7 +118,6 @@ async def seed_patient_memory() -> None:
         ],
     )
 
-    # patient_003 — intentionally no history (new-patient demo)
     await _seed_one_patient(
         bank_id="patient_003",
         name="Patient Demo New",

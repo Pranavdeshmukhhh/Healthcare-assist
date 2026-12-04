@@ -1,6 +1,9 @@
 # Core backend & database
-fastapi==0.115.12
-uvicorn==0.34.2
+fastapi>=0.165.0
+uvicorn>=0.34.2
+SQLAlchemy>=2.0.30,<3
+alembic>=1.13.0,<2
+psycopg[binary]>=3.2.0,<4
 aiosqlite
 pydantic-settings>=2.0
 python-dotenv
@@ -13,10 +16,15 @@ groq
 # Security & Authentication
 passlib[bcrypt]
 bcrypt>=4.0,<5
-python-jose[cryptography]
+PyJWT>=2.9.0,<3
 
 # Rate Limiting
 slowapi
+
+# Observability & Distributed Tracing
+opentelemetry-api>=1.25.0,<2
+opentelemetry-sdk>=1.25.0,<2
+opentelemetry-exporter-otlp-proto-http>=1.25.0,<2
 
 # Testing & Quality (install via: pip install -r requirements.txt pytest ruff mypy)
 # pytest>=8.0

@@ -304,6 +304,23 @@
     .btn-reject:hover { opacity:.8; }
     .btn-reject:disabled { opacity:.45; cursor:not-allowed; }
     .draft-hint { font-size:11px; color:var(--muted); margin-bottom:10px; line-height:1.5; }
+
+    /* ── Live Drug Lookup panel ── */
+    .btn:active, .lookup-btn:active { transform: scale(0.97); transition: transform 100ms ease-out; }
+    .lookup-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .lookup-row input { flex: 1; margin-bottom: 0; }
+    .lookup-btn { padding: 9px 14px; white-space: nowrap; width: auto; }
+    .lookup-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+    .tag-red { background: var(--red-lt); color: var(--red); }
+    .tag-gray { background: #f3f4f6; color: #374151; }
+    .lookup-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 13px; }
+    .lookup-sec { margin-top: 10px; }
+    .lookup-sec-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 4px; }
+    .lookup-boxed { background: var(--red-lt); border: 1px solid #fca5a5; border-radius: 7px; padding: 8px 10px; color: #991b1b; font-weight: 600; font-size: 12px; }
+    .lookup-list { padding-left: 18px; font-size: 12px; color: #374151; line-height: 1.55; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
+    }
   </style>
 </head>
 <body>
@@ -332,22 +349,22 @@
     <div class="section">
       <div class="section-title">Patient</div>
       <label for="pid">Patient ID</label>
-      <input type="text" id="pid" value="patient_001" placeholder="e.g. patient_001" oninput="ce('pid','e-pid')">
+      <input type="text" id="pid" value="patient_001" placeholder="e.g. patient_001">
       <div class="err-msg" id="e-pid">Patient ID is required.</div>
 
       <!-- Demo patients note -->
       <div id="demo-note" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:7px;padding:10px 12px;margin-top:-4px;margin-bottom:10px;">
         <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#0369a1;margin-bottom:7px;">Demo Patients</div>
         <div style="display:flex;flex-direction:column;gap:5px;">
-          <div class="demo-row" onclick="setDemoPatient('patient_001')" style="display:flex;align-items:flex-start;gap:7px;cursor:pointer;padding:5px 6px;border-radius:5px;transition:background .12s;" onmouseover="this.style.background='#e0f2fe'" onmouseout="this.style.background=''">
+          <div class="demo-row" data-demo-pid="patient_001" style="display:flex;align-items:flex-start;gap:7px;cursor:pointer;padding:5px 6px;border-radius:5px;transition:background .12s;">
             <span style="font-size:11px;font-weight:700;color:#0369a1;white-space:nowrap;min-width:86px;">patient_001</span>
             <span style="font-size:11px;color:#374151;line-height:1.4;">Rajesh Kumar, 54 — diabetes + <strong>penicillin allergy</strong>. Has 2 visit memories. Tests allergy conflict detection.</span>
           </div>
-          <div class="demo-row" onclick="setDemoPatient('patient_002')" style="display:flex;align-items:flex-start;gap:7px;cursor:pointer;padding:5px 6px;border-radius:5px;transition:background .12s;" onmouseover="this.style.background='#e0f2fe'" onmouseout="this.style.background=''">
+          <div class="demo-row" data-demo-pid="patient_002" style="display:flex;align-items:flex-start;gap:7px;cursor:pointer;padding:5px 6px;border-radius:5px;transition:background .12s;">
             <span style="font-size:11px;font-weight:700;color:#0369a1;white-space:nowrap;min-width:86px;">patient_002</span>
             <span style="font-size:11px;color:#374151;line-height:1.4;">Meera Iyer, 29 — Stage 1 hypertension on Lisinopril. Tests returning-patient memory recall.</span>
           </div>
-          <div class="demo-row" onclick="setDemoPatient('patient_003')" style="display:flex;align-items:flex-start;gap:7px;cursor:pointer;padding:5px 6px;border-radius:5px;transition:background .12s;" onmouseover="this.style.background='#e0f2fe'" onmouseout="this.style.background=''">
+          <div class="demo-row" data-demo-pid="patient_003" style="display:flex;align-items:flex-start;gap:7px;cursor:pointer;padding:5px 6px;border-radius:5px;transition:background .12s;">
             <span style="font-size:11px;font-weight:700;color:#0369a1;white-space:nowrap;min-width:86px;">patient_003</span>
             <span style="font-size:11px;color:#374151;line-height:1.4;">No prior history — demos first-visit / new-patient flow.</span>
           </div>
@@ -358,8 +375,7 @@
     <div class="section">
       <div class="section-title">Visit</div>
       <label for="sym">Symptoms * <span style="font-weight:400;color:var(--muted);font-size:11px;">(max 1000 chars)</span></label>
-      <textarea id="sym" placeholder="Describe presenting symptoms…" rows="3" maxlength="1000"
-        oninput="ce('sym','e-sym'); updateCharCount()"></textarea>
+      <textarea id="sym" placeholder="Describe presenting symptoms…" rows="3" maxlength="1000"></textarea>
       <div class="char-row"><span class="char-count" id="char-count">0 / 1000</span></div>
       <div class="err-msg" id="e-sym">Please describe symptoms (required, max 1000 chars).</div>
 
@@ -377,15 +393,15 @@
         </label>
         <span class="toggle-label">Use Hindsight patient memory</span>
       </div>
-      <button class="btn btn-primary" id="btn-submit" onclick="doVisit()">Submit Consultation</button>
-      <button class="btn btn-secondary" id="btn-compare" onclick="doCompare()">⚡ Compare Memory Effect</button>
+      <button class="btn btn-primary" id="btn-submit">Submit Consultation</button>
+      <button class="btn btn-secondary" id="btn-compare">⚡ Compare Memory Effect</button>
     </div>
 
     <div class="section" style="margin-bottom:0">
       <div class="section-title">Risk Profile</div>
       <div class="risk-row">
         <input type="text" id="risk-pid" value="patient_001" placeholder="patient_001">
-        <button class="btn btn-secondary risk-btn" id="btn-risk" onclick="loadRisk()">Load</button>
+        <button class="btn btn-secondary risk-btn" id="btn-risk">Load</button>
       </div>
       <div class="loading" id="risk-loading"><div class="spin"></div> Generating…</div>
       <div class="fetch-err" id="risk-err"></div>
@@ -409,7 +425,7 @@
     <!-- Sent to pharmacy notice (shown after approve) -->
     <div class="alert alert-green" id="rx-notice">
       <span>✅</span>
-      <div>Prescription approved and sent to pharmacy queue. <a href="/pharmacy" style="color:var(--green);font-weight:700;">Open Pharmacy →</a></div>
+      <div>Prescription approved and sent to pharmacy queue. <a href="/pharmacy-page" style="color:var(--green);font-weight:700;">Open Pharmacy →</a></div>
     </div>
 
     <!-- Rejected notice -->
@@ -438,8 +454,8 @@
           </div>
         </div>
         <div class="draft-actions">
-          <button class="btn-approve" id="btn-approve" onclick="doApprove()">✅ Approve &amp; Send to Pharmacy</button>
-          <button class="btn-reject" id="btn-reject-action" onclick="doReject()">🚫 Reject</button>
+          <button class="btn-approve" id="btn-approve">✅ Approve &amp; Send to Pharmacy</button>
+          <button class="btn-reject" id="btn-reject-action">🚫 Reject</button>
         </div>
         <div class="loading" id="approval-loading" style="margin-top:10px;"><div class="spin"></div> Processing…</div>
         <div class="fetch-err" id="approval-err" style="margin-top:10px;"></div>
@@ -528,416 +544,27 @@
       </div>
     </div>
 
+    <!-- Live Drug Lookup (Local KB + OpenFDA/RxNorm) -->
+    <div class="card" id="lookup-card">
+      <div class="card-head">
+        <div class="card-head-title">🔎 Check Any Medicine (Local KB + OpenFDA/RxNorm)</div>
+      </div>
+      <div class="card-body">
+        <div class="lookup-row">
+          <input type="text" id="lookup-input" placeholder="e.g. Brufen, Augmentin, Apixaban…">
+          <button class="btn btn-primary lookup-btn" id="btn-lookup">Lookup</button>
+        </div>
+        <div class="loading" id="lookup-loading"><div class="spin"></div> Checking Local KB &amp; RxNorm/OpenFDA…</div>
+        <div class="fetch-err" id="lookup-err"></div>
+        <div id="lookup-result"></div>
+      </div>
+    </div>
+
   </div>
 </div>
 
-<script>
-const API = '';
-
-/* ── Util ── */
-function ce(ii,ei){ document.getElementById(ii).classList.remove('err'); document.getElementById(ei).classList.remove('show'); }
-function showErr(id,m){ const e=document.getElementById(id); e.textContent=m; e.classList.add('show'); }
-function hideErr(id){ document.getElementById(id).classList.remove('show'); }
-function showLoad(id){ document.getElementById(id).classList.add('show'); }
-function hideLoad(id){ document.getElementById(id).classList.remove('show'); }
-function showEl(id){ document.getElementById(id).classList.add('show'); }
-function hideEl(id){ document.getElementById(id).classList.remove('show'); }
-function lock(on){
-  const btn = document.getElementById('btn-submit');
-  btn.disabled = on;
-  btn.textContent = on ? '⏳ Processing…' : 'Submit Consultation';
-  document.getElementById('btn-compare').disabled = on;
-}
-function validate(){
-  let ok = true;
-  const pid = document.getElementById('pid').value.trim();
-  const sym = document.getElementById('sym').value.trim();
-  if(!pid){
-    document.getElementById('pid').classList.add('err');
-    showEl('e-pid');
-    ok = false;
-  }
-  if(!sym){
-    document.getElementById('sym').classList.add('err');
-    document.getElementById('e-sym').textContent = 'Please describe symptoms (required).';
-    showEl('e-sym');
-    ok = false;
-  } else if(sym.length > 1000){
-    document.getElementById('sym').classList.add('err');
-    document.getElementById('e-sym').textContent = `Symptoms too long (${sym.length}/1000 chars). Please shorten.`;
-    showEl('e-sym');
-    ok = false;
-  }
-  return ok;
-}
-function updateCharCount(){
-  const len = document.getElementById('sym').value.length;
-  const el  = document.getElementById('char-count');
-  el.textContent = `${len} / 1000`;
-  el.className = 'char-count' + (len > 1000 ? ' over' : len > 800 ? ' warn' : '');
-}
-function payload(mem){
-  return {
-    patient_id: document.getElementById('pid').value.trim(),
-    symptoms:   document.getElementById('sym').value.trim(),
-    notes:      document.getElementById('notes').value.trim(),
-    use_memory: mem,
-  };
-}
-function setDemoPatient(id){
-  const el = document.getElementById('pid');
-  el.value = id;
-  el.classList.remove('err');
-  document.getElementById('e-pid').classList.remove('show');
-  // Also sync the risk-profile field
-  document.getElementById('risk-pid').value = id;
-}
-
-/* ── Patient strip ── */
-async function loadStrip(){
-  try {
-    const res = await fetch(`${API}/patients`);
-    if(!res.ok) throw new Error(res.status);
-    const data = await res.json();
-    const pts = data.patients || [];
-
-    hideLoad('strip-loading');
-    const row = document.getElementById('strip-row');
-    if(pts.length === 0){
-      row.innerHTML = '<span class="strip-empty">No patient history yet. Submit a consultation to begin.</span>';
-      return;
-    }
-    row.innerHTML = pts.map(p => {
-      const isNew = p.visit_count <= 1;
-      const dt = p.last_visit ? new Date(p.last_visit).toLocaleDateString() : '—';
-      return `<div class="pt-card" onclick="selectPatient('${p.patient_id}')">
-        <div class="pt-id">${p.patient_id}</div>
-        <div class="pt-med">💊 ${p.last_medicine || 'No Rx yet'}</div>
-        <div class="pt-meta">
-          <span class="pt-visits">${p.visit_count} visit${p.visit_count!==1?'s':''} · ${dt}</span>
-          <span class="badge ${isNew?'badge-new':'badge-ret'}">${isNew?'New':'Returning'}</span>
-        </div>
-      </div>`;
-    }).join('');
-  } catch(e) {
-    document.getElementById('strip-loading').innerHTML = `<span style="color:var(--muted);font-size:13px;">Could not load patients</span>`;
-  }
-}
-
-function selectPatient(pid){
-  document.getElementById('pid').value = pid;
-  document.getElementById('risk-pid').value = pid;
-  document.querySelectorAll('.pt-card').forEach(c => c.classList.remove('selected'));
-  event.currentTarget.classList.add('selected');
-}
-
-/* ── Visit ── */
-async function doVisit(){
-  if(!validate()) return;
-  hideErr('main-err');
-  hideEl('warning'); hideEl('rx-notice'); hideEl('reject-notice');
-  document.getElementById('draft-card').classList.remove('show');
-  document.getElementById('cmp-card').style.display = 'none';
-
-  // Show result card with loading
-  document.getElementById('r-empty').style.display = 'none';
-  document.getElementById('r-body').style.display = 'none';
-  showLoad('r-loading');
-  document.getElementById('alt-card').classList.remove('show');
-  lock(true);
-
-  try {
-    const res = await fetch(`${API}/doctor/visit`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify(payload(document.getElementById('use_mem').checked)),
-    });
-    if(!res.ok){
-      let d=`Error ${res.status}`; try{d=(await res.json()).detail||d;}catch{}
-      showErr('main-err',`❌ ${d}`); return;
-    }
-    const d = await res.json();
-    fillResult(d);
-    if(d.warning){ document.getElementById('warn-txt').textContent=d.warning; showEl('warning'); }
-
-    // Show draft card — do NOT auto-send to pharmacy
-    showDraftCard(d);
-
-    // Trigger alternatives
-    loadAlternatives(d.prescription.medicine_name);
-    // Refresh patient strip
-    loadStrip();
-  } catch(e){
-    showErr('main-err',`❌ ${e.message}`);
-  } finally {
-    hideLoad('r-loading');
-    lock(false);
-  }
-}
-
-function fillResult(d){
-  document.getElementById('r-diag').textContent  = d.ai_diagnosis||'—';
-  document.getElementById('r-med').textContent   = d.prescription.medicine_name||'—';
-  document.getElementById('r-dose').textContent  = d.prescription.dosage||'—';
-  document.getElementById('r-inst').textContent  = d.prescription.notes||'—';
-  document.getElementById('r-reason').textContent= d.ai_reasoning||'—';
-  document.getElementById('r-mem').textContent   = d.memory_used||'No memory retrieved';
-
-  const tags = document.getElementById('result-tags');
-  tags.innerHTML = [
-    d.use_memory ? '<span class="tag tag-blue">🧠 Memory</span>' : '<span class="tag tag-orange">No Memory</span>',
-    `<span class="tag tag-orange">📝 Draft #${d.prescription.prescription_id}</span>`,
-    d.is_new_patient ? '<span class="tag tag-orange">New Patient</span>' : '',
-  ].join(' ');
-
-  document.getElementById('r-body').style.display = 'block';
-
-  // Populate memory-used panel
-  const memPanel = document.getElementById('mem-panel');
-  const memBody  = document.getElementById('mem-panel-body');
-  if(d.use_memory){
-    const txt = d.is_new_patient
-      ? 'No prior history — first visit. New patient bank created.'
-      : (d.memory_used && d.memory_used !== 'Memory disabled (use_memory=false)'
-          ? d.memory_used
-          : 'Bank exists but no relevant memories found for this query.');
-    memBody.textContent = txt;
-    memPanel.classList.add('show');
-  } else {
-    memPanel.classList.remove('show');
-  }
-}
-
-let _currentRxId = null;
-let _currentMed  = null;
-
-function showDraftCard(d){
-  _currentRxId = d.prescription.prescription_id;
-  _currentMed  = d.prescription.medicine_name;
-  document.getElementById('draft-med').value  = d.prescription.medicine_name || '';
-  document.getElementById('draft-dose').value = d.prescription.dosage || '';
-  document.getElementById('btn-approve').disabled = false;
-  document.getElementById('btn-reject-action').disabled = false;
-  hideErr('approval-err');
-  hideLoad('approval-loading');
-  document.getElementById('draft-card').classList.add('show');
-}
-
-function hideDraftCard(){
-  document.getElementById('draft-card').classList.remove('show');
-}
-
-async function doApprove(){
-  if(!_currentRxId) return;
-  document.getElementById('btn-approve').disabled = true;
-  document.getElementById('btn-reject-action').disabled = true;
-  showLoad('approval-loading');
-  hideErr('approval-err');
-
-  const med  = document.getElementById('draft-med').value.trim();
-  const dose = document.getElementById('draft-dose').value.trim();
-
-  const appBtn = document.getElementById('btn-approve');
-  appBtn.textContent = '⏳ Sending…';
-
-  try {
-    const res = await fetch(`${API}/doctor/approve`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ prescription_id: _currentRxId, medicine_name: med, dosage: dose }),
-    });
-    if(!res.ok){
-      let msg = `Error ${res.status}`; try{msg=(await res.json()).detail||msg;}catch{}
-      showErr('approval-err', `❌ ${msg}`);
-      document.getElementById('btn-approve').disabled = false;
-      document.getElementById('btn-approve').textContent = '✅ Approve & Send to Pharmacy';
-      document.getElementById('btn-reject-action').disabled = false;
-      return;
-    }
-    const rxId = _currentRxId;
-    _currentRxId = null;
-    hideDraftCard();
-    document.getElementById('result-tags').innerHTML = [
-      '<span class="tag tag-green">✅ Approved</span>',
-      `<span class="tag tag-green">Rx #${rxId}</span>`,
-    ].join(' ');
-    showEl('rx-notice');
-    setTimeout(()=>hideEl('rx-notice'), 12000);
-    loadStrip();
-  } catch(e){
-    showErr('approval-err', `❌ ${e.message}`);
-    document.getElementById('btn-approve').disabled = false;
-    document.getElementById('btn-approve').textContent = '✅ Approve & Send to Pharmacy';
-    document.getElementById('btn-reject-action').disabled = false;
-  } finally {
-    hideLoad('approval-loading');
-  }
-}
-
-async function doReject(){
-  if(!_currentRxId) return;
-  document.getElementById('btn-approve').disabled = true;
-  document.getElementById('btn-reject-action').disabled = true;
-  showLoad('approval-loading');
-  hideErr('approval-err');
-
-  const rejectedMed = _currentMed;
-
-  try {
-    const res = await fetch(`${API}/doctor/reject`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ prescription_id: _currentRxId }),
-    });
-    if(!res.ok){
-      let msg = `Error ${res.status}`; try{msg=(await res.json()).detail||msg;}catch{}
-      showErr('approval-err', `❌ ${msg}`);
-      document.getElementById('btn-approve').disabled = false;
-      document.getElementById('btn-reject-action').disabled = false;
-      return;
-    }
-    _currentRxId = null;
-    hideDraftCard();
-    document.getElementById('result-tags').innerHTML = '<span class="tag tag-orange">🚫 Rejected</span>';
-    document.getElementById('reject-notice-txt').textContent =
-      `AI suggestion for "${rejectedMed || 'this prescription'}" rejected. No prescription sent to pharmacy.`;
-    showEl('reject-notice');
-    setTimeout(()=>hideEl('reject-notice'), 10000);
-  } catch(e){
-    showErr('approval-err', `❌ ${e.message}`);
-    document.getElementById('btn-approve').disabled = false;
-    document.getElementById('btn-reject-action').disabled = false;
-  } finally {
-    hideLoad('approval-loading');
-  }
-}
-
-
-
-/* ── Alternatives ── */
-async function loadAlternatives(medicine){
-  const card = document.getElementById('alt-card');
-  card.classList.add('show');
-  document.getElementById('alt-medicine-tag').textContent = medicine;
-  showLoad('alt-loading');
-  hideErr('alt-err');
-  document.getElementById('alt-list').innerHTML = '';
-
-  try {
-    const res = await fetch(`${API}/medicines/alternatives`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({medicine_name: medicine}),
-    });
-    if(!res.ok){ throw new Error(`Server ${res.status}`); }
-    const data = await res.json();
-    renderAlternatives(data.alternatives||[]);
-  } catch(e){
-    showErr('alt-err', `❌ ${e.message}`);
-  } finally {
-    hideLoad('alt-loading');
-  }
-}
-
-function renderAlternatives(list){
-  const icons = { in_stock:'✅', low_stock:'⚠️', out_of_stock:'❌', not_stocked:'—' };
-  const labels = { in_stock:'In Stock', low_stock:'Low Stock', out_of_stock:'Out of Stock', not_stocked:'Not Stocked' };
-
-  document.getElementById('alt-list').innerHTML = list.map(a => `
-    <div class="alt-item ${a.status}">
-      <div class="alt-info">
-        <div class="alt-name">${a.name}</div>
-        <div class="alt-cat">${a.category}${a.indication?' · '+a.indication:''}</div>
-      </div>
-      <div style="text-align:right;">
-        <div class="alt-status ${a.status}">${icons[a.status]} ${labels[a.status]}</div>
-        ${a.quantity>0?`<div class="alt-qty">Qty: ${a.quantity}${a.inventory_name&&a.inventory_name!==a.name?'<br><small>'+a.inventory_name+'</small>':''}</div>`:''}
-      </div>
-    </div>
-  `).join('') || '<div style="font-size:13px;color:var(--muted);">No alternatives found.</div>';
-}
-
-/* ── Compare ── */
-async function doCompare(){
-  if(!validate()) return;
-  hideErr('main-err'); hideEl('warning');
-  document.getElementById('r-empty').style.display = 'none';
-  document.getElementById('r-body').style.display = 'none';
-  document.getElementById('alt-card').classList.remove('show');
-
-  const cmpCard = document.getElementById('cmp-card');
-  cmpCard.style.display = 'block';
-  document.getElementById('cmp-body').style.display = 'none';
-  showLoad('cmp-loading');
-  lock(true);
-
-  try {
-    const [rA, rB] = await Promise.all([
-      fetch(`${API}/doctor/visit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload(true)})}),
-      fetch(`${API}/doctor/visit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload(false)})}),
-    ]);
-    if(!rA.ok||!rB.ok){ showErr('main-err','❌ Server error'); cmpCard.style.display='none'; return; }
-    const [dA,dB] = await Promise.all([rA.json(),rB.json()]);
-    document.getElementById('cmp-with').innerHTML    = formatCmp(dA);
-    document.getElementById('cmp-without').innerHTML = formatCmp(dB);
-    document.getElementById('cmp-body').style.display = 'grid';
-    if(dA.warning){ document.getElementById('warn-txt').textContent=dA.warning; showEl('warning'); }
-    loadStrip();
-  } catch(e){
-    showErr('main-err',`❌ ${e.message}`); cmpCard.style.display='none';
-  } finally {
-    hideLoad('cmp-loading'); lock(false);
-  }
-}
-
-function formatCmp(d){
-  return `
-    <div style="margin-bottom:8px;">
-      <div class="rx-field-label">Diagnosis</div>
-      <div style="font-size:13px;font-weight:600;">${d.ai_diagnosis||'—'}</div>
-    </div>
-    <div style="margin-bottom:8px;">
-      <div class="rx-field-label">Prescribed</div>
-      <div style="font-size:15px;font-weight:700;color:var(--blue);">${d.prescription.medicine_name} — ${d.prescription.dosage}</div>
-    </div>
-    <div>
-      <div class="rx-field-label" style="margin-bottom:3px;">Memory Used</div>
-      <div class="mem-box" style="max-height:70px;">${d.memory_used||'None'}</div>
-    </div>`;
-}
-
-/* ── Risk ── */
-async function loadRisk(){
-  const pid = document.getElementById('risk-pid').value.trim();
-  if(!pid) return;
-  const btn = document.getElementById('btn-risk');
-  btn.disabled = true;
-  btn.textContent = '⏳…';
-  hideErr('risk-err');
-  document.getElementById('risk-content').classList.remove('show');
-  showLoad('risk-loading');
-
-  try {
-    const res = await fetch(`${API}/patient/${pid}/summary`);
-    if(!res.ok){
-      let d = res.status===404?`No history found for "${pid}"`:`Error ${res.status}`;
-      try{d=(await res.json()).detail||d;}catch{}
-      showErr('risk-err',d); return;
-    }
-    const data = await res.json();
-    const summary = data.summary || '';
-    if(!summary || summary.toLowerCase().includes('no history') || summary.trim() === ''){
-      document.getElementById('risk-content').textContent = 'No history yet for this patient.';
-    } else {
-      document.getElementById('risk-content').textContent = summary;
-    }
-    document.getElementById('risk-content').classList.add('show');
-  } catch(e){
-    showErr('risk-err',`❌ ${e.message}`);
-  } finally {
-    hideLoad('risk-loading'); btn.disabled=false; btn.textContent='Load';
-  }
-}
-
-/* ── Boot ── */
-loadStrip();
-</script>
+<script src="/static/auth.js" defer></script>
+<script src="/static/doctor.js" defer></script>
 <footer style="position:fixed;bottom:0;left:0;right:0;background:#fee2e2;color:#991b1b;text-align:center;padding:8px 16px;font-size:12px;font-weight:600;border-top:1px solid #fca5a5;z-index:9999;">
   ⚠️ Decision support only. A licensed doctor must review every prescription before it reaches a patient.
 </footer>

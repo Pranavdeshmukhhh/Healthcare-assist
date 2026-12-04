@@ -12,7 +12,6 @@ Role matrix (from requirements):
   owner      : GET /admin/audit (read-only dashboards)
   all authed : GET /pharmacy/pending, GET /inventory, GET /patients
 """
-import pytest
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -145,9 +144,18 @@ def test_owner_can_view_audit(client, owner_headers):
 
 def test_audit_contains_login_events(client, owner_headers):
     """Logins from conftest fixtures must have been recorded."""
-    data = client.get("/admin/audit", headers=owner_headers).json()
-    actions = [item["action"] for item in data["items"]]
-    assert "login" in actions
+    found_login = False
+    page = 1
+    while True:
+        data = client.get(f"/admin/audit?page={page}&page_size=200", headers=owner_headers).json()
+        items = data["items"]
+        if any(item["action"] == "login" for item in items):
+            found_login = True
+            break
+        if len(items) < 200:
+            break
+        page += 1
+    assert found_login, "Expected at least one login event in audit log"
 
 
 def test_audit_pagination(client, owner_headers):

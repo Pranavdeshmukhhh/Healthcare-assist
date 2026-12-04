@@ -1,0 +1,186 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-safety:
+    runs-on: ubuntu-latest
+    env:
+      CLINIC_APP_PASSWORD: ci_clinic_app_secret_pw
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: clinic
+          POSTGRES_PASSWORD: clinic
+          POSTGRES_DB: clinic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest pytest-asyncio pytest-cov ruff mypy bandit pip-audit
+
+      - name: Lint with ruff
+        run: ruff check app tests benchmarks migrations scripts
+
+      - name: Type-check with mypy
+        run: mypy app
+
+      - name: Security scan with bandit
+        run: bandit -r app -ll
+
+      - name: Dependency vulnerability scan with pip-audit
+        run: pip-audit -r requirements.txt
+
+      - name: Provision restricted clinic_app PostgreSQL role (NOBYPASSRLS)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGPASSWORD: clinic
+          POSTGRES_USER: clinic
+          POSTGRES_DB: clinic_test
+          CLINIC_APP_PASSWORD: ${{ env.CLINIC_APP_PASSWORD }}
+        run: |
+          command -v psql >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          chmod +x deployment/postgres/init-roles.sh
+          sh deployment/postgres/init-roles.sh
+
+      - name: Run Alembic migrations & post-migration role provisioning (`clinic` -> `clinic_app`)
+        env:
+          DEMO_MODE: "true"
+          MIGRATION_DATABASE_URL: postgresql+psycopg://clinic:clinic@127.0.0.1:5432/clinic_test
+          DATABASE_URL: postgresql+psycopg://clinic_app:${{ env.CLINIC_APP_PASSWORD }}@127.0.0.1:5432/clinic_test
+          POSTGRES_USER: clinic
+          CLINIC_APP_PASSWORD: ${{ env.CLINIC_APP_PASSWORD }}
+        run: |
+          alembic upgrade head
+          python scripts/provision_roles.py
+          alembic check
+
+      - name: Run pytest as restricted clinic_app role (NOBYPASSRLS) with coverage gate (>=75%)
+        env:
+          DEMO_MODE: "true"
+          RATELIMIT_ENABLED: "false"
+          OUTBOX_WORKER_ENABLED: "false"
+          DATABASE_URL: postgresql+psycopg://clinic_app:${{ env.CLINIC_APP_PASSWORD }}@127.0.0.1:5432/clinic_test
+          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://clinic:clinic@127.0.0.1:5432/clinic_test
+          CLINIC_APP_PASSWORD: ${{ env.CLINIC_APP_PASSWORD }}
+        run: pytest --cov=app --cov-fail-under=75
+
+      - name: Verify tamper-evident audit hash chain as clinic_app
+        env:
+          DEMO_MODE: "true"
+          DATABASE_URL: postgresql+psycopg://clinic_app:${{ env.CLINIC_APP_PASSWORD }}@127.0.0.1:5432/clinic_test
+        run: python scripts/verify_audit.py
+
+      - name: Run deterministic clinical safety regression suite
+        env:
+          DEMO_MODE: "true"
+          RATELIMIT_ENABLED: "false"
+        run: python benchmarks/eval_clinical.py --verify
+
+  docker-smoke:
+    needs: quality-and-safety
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t clinic-assistant:ci .
+
+      - name: Run container and execute live HTTP smoke tests
+        run: |
+          set -e
+          docker run -d --name clinic-smoke -p 8000:8000 \
+            -e DEMO_MODE=true \
+            -e RATELIMIT_ENABLED=false \
+            clinic-assistant:ci
+
+          python - <<'PY'
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = "http://127.0.0.1:8000"
+
+          def req(path, method="GET", body=None, headers=None):
+              data = json.dumps(body).encode() if body is not None else None
+              hdrs = {"Content-Type": "application/json", **(headers or {})}
+              r = urllib.request.Request(f"{BASE}{path}", data=data, headers=hdrs, method=method)
+              try:
+                  with urllib.request.urlopen(r, timeout=5) as resp:
+                      return resp.status, resp.read().decode()
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          for _ in range(30):
+              try:
+                  st, _ = req("/readyz")
+                  if st == 200:
+                      break
+              except Exception:
+                  pass
+              time.sleep(1)
+          else:
+              raise RuntimeError("/readyz did not return 200 in time")
+
+          st, body = req("/auth/login", "POST", {"username": "doctor_demo", "password": "demo1234"})
+          assert st == 200, f"login failed: {st} {body}"
+          token = json.loads(body)["access_token"]
+          auth = {"Authorization": f"Bearer {token}"}
+
+          st, body = req("/doctor/visit", "POST", {
+              "patient_id": "ci_smoke_p1",
+              "symptoms": "sore throat",
+              "use_memory": False,
+              "patient_allergies": ["penicillin"],
+          }, headers=auth)
+          assert st == 200, f"visit failed: {st} {body}"
+          rx_id = json.loads(body)["prescription"]["prescription_id"]
+
+          st, body = req("/doctor/approve", "POST", {
+              "prescription_id": rx_id,
+              "medicine_name": "Amoxicillin 500mg",
+          }, headers=auth)
+          assert st == 409, f"expected 409 contraindicated block, got {st} {body}"
+
+          st, body = req("/medicines/lookup?name=amoxicillin", "GET", headers=auth)
+          assert st == 200, f"lookup failed: {st} {body}"
+
+          st, body = req("/metrics", "GET")
+          assert st == 200 and "clinic_safety_blocks_total" in body, f"metrics failed: {st}"
+          print("Docker live smoke checks passed!")
+          PY
+
+      - name: Clean up smoke container
+        if: always()
+        run: docker rm -f clinic-smoke || true

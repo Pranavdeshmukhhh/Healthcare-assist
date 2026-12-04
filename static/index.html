@@ -791,24 +791,24 @@
   <nav class="sidebar-nav">
     <div class="nav-section-label">Workflows</div>
 
-    <button class="nav-item active" onclick="switchTab('doctor')" id="tab-doctor">
+    <button class="nav-item active" id="tab-doctor">
       <svg class="i" viewBox="0 0 24 24"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><path d="M22 10 A2 2 0 0 0 20 8 A2 2 0 0 0 18 10"/></svg>
       Doctor Desk
     </button>
 
-    <button class="nav-item" onclick="switchTab('patients')" id="tab-patients">
+    <button class="nav-item" id="tab-patients">
       <svg class="i" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       Patients
       <span class="nav-badge nav-badge-warn" id="nav-patient-count" style="display:none;"></span>
     </button>
 
-    <button class="nav-item" onclick="switchTab('pharmacy')" id="tab-pharmacy">
+    <button class="nav-item" id="tab-pharmacy">
       <svg class="i" viewBox="0 0 24 24"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>
       Pharmacy
       <span class="nav-badge" id="nav-pending-count" style="display:none;"></span>
     </button>
 
-    <button class="nav-item" onclick="switchTab('inventory')" id="tab-inventory">
+    <button class="nav-item" id="tab-inventory">
       <svg class="i" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
       Inventory
       <span class="nav-badge nav-badge-warn" id="nav-low-stock" style="display:none;"></span>
@@ -835,7 +835,7 @@
 
   <!-- Topbar -->
   <div class="topbar">
-    <button class="sidebar-toggle" onclick="toggleSidebar()">
+    <button class="sidebar-toggle" id="btn-sidebar-toggle">
       <svg class="i" viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <span class="topbar-title" id="topbar-title">Doctor Desk</span>
@@ -886,7 +886,7 @@
         <div class="story-text">
           40 patients waiting. Will the doctor remember this patient's penicillin allergy? <strong>Hindsight does.</strong>
         </div>
-        <button class="story-expand" onclick="toggleStoryDetail()">
+        <button class="story-expand" id="btn-story-expand">
           Why memory matters
           <svg class="i i-xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
         </button>
@@ -897,7 +897,7 @@
           recommendation in seconds. <strong>More visits = smarter answers.</strong>
         </div>
       </div>
-      <button class="btn btn-primary btn-sm" id="btn-demo-story" onclick="runDemoStory()">
+      <button class="btn btn-primary btn-sm" id="btn-demo-story">
         <svg class="i i-sm" viewBox="0 0 24 24" style="stroke:#fff;"><polygon points="6 3 20 12 6 21 6 3"/></svg>
         Run demo
       </button>
@@ -934,7 +934,7 @@
           <div class="card-body">
             <div class="form-group">
               <label for="pid">Patient</label>
-              <select id="pid" onchange="onPatientChange()">
+              <select id="pid">
                 <option value="">Select a patient</option>
                 <option value="patient_001">patient_001 — Rajesh Kumar (54, T2DM, penicillin allergy)</option>
                 <option value="patient_002">patient_002 — Meera Iyer (29, Stage 1 HTN)</option>
@@ -953,12 +953,12 @@
               <span class="toggle-label">Use Hindsight memory</span>
             </div>
             <div id="form-err" class="alert alert-red hide"><span class="alert-icon"><svg class="i i-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></span><span id="form-err-text"></span></div>
-            <button class="btn btn-primary btn-full" id="btn-consult" onclick="doVisit()">
+            <button class="btn btn-primary btn-full" id="btn-consult">
               <svg class="i i-sm" viewBox="0 0 24 24" style="stroke:#fff;"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><path d="M22 10 A2 2 0 0 0 20 8 A2 2 0 0 0 18 10"/></svg>
               Consult
             </button>
             <div style="margin-top:8px;">
-              <button class="btn btn-outline btn-full btn-sm" id="btn-compare" onclick="doCompare()">
+              <button class="btn btn-outline btn-full btn-sm" id="btn-compare">
                 <svg class="i i-sm" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
                 Compare: with vs without memory
               </button>
@@ -977,7 +977,7 @@
             </span>
           </div>
           <div class="card-body">
-            <button class="btn btn-outline btn-sm" id="btn-risk" onclick="loadRisk()">
+            <button class="btn btn-outline btn-sm" id="btn-risk">
               <svg class="i i-sm" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
               Generate risk profile
             </button>
@@ -1116,16 +1116,16 @@
             </div>
             <div id="draft-err" class="alert alert-red hide"><span class="alert-icon"><svg class="i i-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></span><span id="draft-err-text"></span></div>
             <div class="draft-actions">
-              <button class="btn btn-green btn-sm" id="btn-approve" onclick="doApprove()">
+              <button class="btn btn-green btn-sm" id="btn-approve">
                 <svg class="i i-sm" viewBox="0 0 24 24" style="stroke:#fff;"><polyline points="20 6 9 17 4 12"/></svg>
                 Approve & Send to Pharmacy
               </button>
-              <button class="btn btn-outline btn-sm" id="btn-reject" onclick="confirmReject()">
+              <button class="btn btn-outline btn-sm" id="btn-reject">
                 <svg class="i i-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 Reject
               </button>
               <span style="flex:1;"></span>
-              <button class="raw-toggle" onclick="toggleRaw()">
+              <button class="raw-toggle" id="btn-toggle-raw">
                 <svg class="i i-xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                 Show AI reasoning
               </button>
@@ -1233,10 +1233,10 @@
       <div class="inv-filters">
         <div class="inv-search-wrap">
           <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input type="text" class="inv-search" id="inv-search" placeholder="Search medicines…" oninput="filterInventory()">
+          <input type="text" class="inv-search" id="inv-search" placeholder="Search medicines…">
         </div>
         <label class="filter-toggle">
-          <input type="checkbox" id="inv-low-only" onchange="filterInventory()">
+          <input type="checkbox" id="inv-low-only">
           Low stock only
         </label>
       </div>
@@ -1268,921 +1268,7 @@
 <!-- ══════════════════════════════════════════════════════════════
      JAVASCRIPT
      ══════════════════════════════════════════════════════════════ -->
-<script>
-const API = '';
-let doctorToken = null;
-let pharmacistToken = null;
-let _currentRxId = null;
-let _inventoryData = [];
-let _safetyAlertCount = 0;
-
-/* ── Patient knowledge (for snapshot card) ── */
-const PATIENTS = {
-  patient_001: {
-    name: 'Rajesh Kumar', age: 54,
-    allergies: ['Penicillin'],
-    conditions: ['Type 2 Diabetes'],
-    meds: ['Metformin 500mg'],
-    visits: 2,
-    lastVisit: 'Follow-up: fasting glucose 142 mg/dL, throat discomfort'
-  },
-  patient_002: {
-    name: 'Meera Iyer', age: 29,
-    allergies: [],
-    conditions: ['Stage 1 Hypertension'],
-    meds: ['Lisinopril 5mg'],
-    visits: 1,
-    lastVisit: 'BP 148/94, started Lisinopril'
-  },
-  patient_003: {
-    name: 'New Patient', age: null,
-    allergies: [],
-    conditions: [],
-    meds: [],
-    visits: 0,
-    lastVisit: null
-  }
-};
-
-/* ── Auth: auto-login demo users ── */
-async function autoLogin() {
-  try {
-    const [dRes, pRes] = await Promise.all([
-      fetch(`${API}/auth/login`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:'doctor_demo',password:'demo1234'}) }),
-      fetch(`${API}/auth/login`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:'pharmacist_demo',password:'demo1234'}) }),
-    ]);
-    if (dRes.ok) { const d = await dRes.json(); doctorToken = d.access_token; }
-    if (pRes.ok) { const d = await pRes.json(); pharmacistToken = d.access_token; }
-  } catch(e) { console.warn('Auto-login failed:', e); }
-}
-
-function docHeaders() {
-  const h = {'Content-Type':'application/json'};
-  if (doctorToken) h['Authorization'] = `Bearer ${doctorToken}`;
-  return h;
-}
-function phHeaders() {
-  const h = {'Content-Type':'application/json'};
-  if (pharmacistToken) h['Authorization'] = `Bearer ${pharmacistToken}`;
-  return h;
-}
-function docAuthOnly() {
-  const h = {};
-  if (doctorToken) h['Authorization'] = `Bearer ${doctorToken}`;
-  return h;
-}
-
-/* ── Sidebar toggle (mobile) ── */
-function toggleSidebar() {
-  const sb = document.getElementById('sidebar');
-  sb.classList.toggle('open');
-  // Add/remove overlay
-  let ov = document.querySelector('.sidebar-overlay');
-  if (sb.classList.contains('open')) {
-    if (!ov) {
-      ov = document.createElement('div');
-      ov.className = 'sidebar-overlay';
-      ov.onclick = toggleSidebar;
-      document.body.appendChild(ov);
-    }
-  } else if (ov) {
-    ov.remove();
-  }
-}
-
-/* ── Tab switching ── */
-function switchTab(tab) {
-  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
-
-  const page = document.getElementById(`page-${tab}`);
-  const btn = document.getElementById(`tab-${tab}`);
-  if (page) page.classList.add('active');
-  if (btn) btn.classList.add('active');
-
-  // Update topbar title
-  const titles = { doctor: 'Doctor Desk', patients: 'Patients', pharmacy: 'Pharmacy', inventory: 'Inventory' };
-  document.getElementById('topbar-title').textContent = titles[tab] || tab;
-
-  // Load data for specific tabs
-  if (tab === 'pharmacy') { loadPending(); }
-  if (tab === 'inventory') { loadInventory(); }
-  if (tab === 'patients') { loadPatients(); }
-
-  // Close sidebar on mobile
-  const sb = document.getElementById('sidebar');
-  if (sb.classList.contains('open')) toggleSidebar();
-}
-
-/* ── Utility ── */
-function show(id) { document.getElementById(id)?.classList.remove('hide'); }
-function hide(id) { document.getElementById(id)?.classList.add('hide'); }
-function setText(id, t) { const el = document.getElementById(id); if (el) el.textContent = t; }
-function showFormErr(msg) { setText('form-err-text', msg); show('form-err'); }
-function hideFormErr() { hide('form-err'); }
-
-function showToast(msg, type='green', duration=4000) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.className = `toast toast-${type} show`;
-  setTimeout(() => { el.classList.remove('show'); }, duration);
-}
-
-function lockConsult(on) {
-  const btn = document.getElementById('btn-consult');
-  btn.disabled = on;
-  btn.innerHTML = on
-    ? '<span class="spinner spinner-white"></span> Consulting…'
-    : '<svg class="i i-sm" viewBox="0 0 24 24" style="stroke:#fff;"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><path d="M22 10 A2 2 0 0 0 20 8 A2 2 0 0 0 18 10"/></svg> Consult';
-  document.getElementById('btn-compare').disabled = on;
-  document.getElementById('btn-demo-story').disabled = on;
-}
-
-/* ── Confirmation dialog ── */
-function showConfirm(title, text, onConfirm) {
-  const container = document.getElementById('confirm-container');
-  container.innerHTML = `
-    <div class="confirm-overlay" onclick="closeConfirm()">
-      <div class="confirm-dialog" onclick="event.stopPropagation()">
-        <div class="confirm-title">${title}</div>
-        <div class="confirm-text">${text}</div>
-        <div class="confirm-actions">
-          <button class="btn btn-outline btn-sm" onclick="closeConfirm()">Cancel</button>
-          <button class="btn btn-red btn-sm" id="confirm-action-btn">Confirm</button>
-        </div>
-      </div>
-    </div>`;
-  document.getElementById('confirm-action-btn').onclick = () => { closeConfirm(); onConfirm(); };
-}
-function closeConfirm() { document.getElementById('confirm-container').innerHTML = ''; }
-
-/* ── Story banner expand ── */
-function toggleStoryDetail() {
-  const el = document.getElementById('story-detail');
-  const btn = el.previousElementSibling;
-  if (el.style.display === 'none' || !el.style.display) {
-    el.style.display = 'block';
-    btn.innerHTML = 'Why memory matters <svg class="i i-xs" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>';
-  } else {
-    el.style.display = 'none';
-    btn.innerHTML = 'Why memory matters <svg class="i i-xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
-  }
-}
-
-/* ── Patient change → snapshot ── */
-function onPatientChange() {
-  const pid = document.getElementById('pid').value;
-  const snap = document.getElementById('patient-snapshot');
-  const visitChip = document.getElementById('visit-count-chip');
-
-  if (!pid || !PATIENTS[pid]) {
-    snap.classList.add('hide');
-    visitChip.classList.add('hide');
-    return;
-  }
-
-  const p = PATIENTS[pid];
-  document.getElementById('snap-name').textContent = p.name;
-  document.getElementById('snap-meta').textContent = p.age
-    ? `Age ${p.age} · ${p.visits} past visit${p.visits !== 1 ? 's' : ''}`
-    : 'New patient — no history';
-
-  let chips = '';
-  p.allergies.forEach(a => { chips += `<span class="chip chip-red">${a} allergy</span>`; });
-  p.conditions.forEach(c => { chips += `<span class="chip chip-blue">${c}</span>`; });
-  p.meds.forEach(m => { chips += `<span class="chip">${m}</span>`; });
-  if (p.lastVisit) {
-    chips += `<span class="chip chip-muted" style="font-style:italic;">Last: ${p.lastVisit}</span>`;
-  }
-  document.getElementById('snap-chips').innerHTML = chips;
-  snap.classList.remove('hide');
-
-  if (p.visits > 0) {
-    visitChip.textContent = `${p.visits} past visit${p.visits !== 1 ? 's' : ''}`;
-    visitChip.classList.remove('hide');
-  } else {
-    visitChip.textContent = 'New patient';
-    visitChip.classList.remove('hide');
-  }
-}
-
-/* ── Demo story runner ── */
-async function runDemoStory() {
-  hideFormErr();
-  const pid = 'patient_001';
-  const sym = 'cough and sore throat';
-
-  document.getElementById('pid').value = pid;
-  onPatientChange();
-  document.getElementById('sym').value = sym;
-
-  hide('result-empty'); hide('result-card'); hide('compare-card');
-  hide('safety-block-wrap'); hide('decision-card');
-  show('demo-progress');
-  lockConsult(true);
-
-  try {
-    setText('demo-progress-text', 'Step 1: Consulting without memory');
-    const r1 = await fetch(`${API}/doctor/visit`, {
-      method:'POST', headers: docHeaders(),
-      body: JSON.stringify({ patient_id: pid, symptoms: sym, use_memory: false }),
-    });
-    const d1 = r1.ok ? await r1.json() : null;
-
-    show('compare-card');
-    document.getElementById('compare-grid').style.display = 'grid';
-    if (d1) {
-      document.getElementById('cmp-without').innerHTML =
-        '<div class="demo-caption caption-step1" style="margin-bottom:10px;">Step 1: Without memory, the AI only sees today\'s symptoms</div>' +
-        formatCmp(d1, false);
-    }
-    document.getElementById('cmp-with').innerHTML =
-      '<div class="card-loading" style="padding:20px;"><div class="spinner"></div> Waiting…</div>';
-
-    setText('demo-progress-text', 'Pausing before Step 2');
-    await new Promise(r => setTimeout(r, 3000));
-
-    setText('demo-progress-text', 'Step 2: Consulting with Hindsight memory');
-    const r2 = await fetch(`${API}/doctor/visit`, {
-      method:'POST', headers: docHeaders(),
-      body: JSON.stringify({ patient_id: pid, symptoms: sym, use_memory: true }),
-    });
-    const d2 = r2.ok ? await r2.json() : null;
-
-    if (d2) {
-      document.getElementById('cmp-with').innerHTML =
-        '<div class="demo-caption caption-step2" style="margin-bottom:10px;">Step 2: With Hindsight memory, it recalls history</div>' +
-        formatCmp(d2, true);
-      fillResult(d2);
-    }
-
-  } catch(e) {
-    showFormErr(`Demo error: ${e.message}`);
-  } finally {
-    hide('demo-progress');
-    lockConsult(false);
-  }
-}
-
-/* ── Doctor: Visit ── */
-async function doVisit() {
-  hideFormErr();
-  const pid = document.getElementById('pid').value;
-  const sym = document.getElementById('sym').value.trim();
-  if (!pid) { showFormErr('Please select a patient.'); return; }
-  if (!sym) { showFormErr('Please describe symptoms.'); return; }
-
-  hide('result-empty'); hide('result-card'); hide('compare-card');
-  hide('safety-block-wrap'); hide('decision-card');
-  hide('status-sent'); hide('status-rejected');
-  hide('demo-caption');
-  show('result-loading');
-  lockConsult(true);
-
-  try {
-    const res = await fetch(`${API}/doctor/visit`, {
-      method:'POST', headers: docHeaders(),
-      body: JSON.stringify({ patient_id: pid, symptoms: sym, use_memory: document.getElementById('use_mem').checked }),
-    });
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      showFormErr(d.detail || `Server error ${res.status}. Please try again.`);
-      show('result-empty');
-      return;
-    }
-    const d = await res.json();
-    fillResult(d);
-  } catch(e) {
-    showFormErr(`Connection error: ${e.message}. Is the server running?`);
-    show('result-empty');
-  } finally {
-    hide('result-loading');
-    lockConsult(false);
-  }
-}
-
-function fillResult(d) {
-  // ═══ SAFETY BLOCK (deterministic engine — shown FIRST) ═══
-  const alertText = d.alert || d.warning || '';
-  const findings = d.safety_findings || [];
-  const hasSafety = alertText || findings.length > 0;
-
-  if (hasSafety) {
-    // Title
-    const isAllergy = alertText.toLowerCase().includes('allerg');
-    document.getElementById('safety-title').textContent = isAllergy ? 'Allergy Conflict Detected' : 'Safety Alert';
-
-    // Warning text
-    let detailHtml = '';
-    if (alertText) {
-      detailHtml += `<div style="font-size:13px;font-weight:600;color:var(--danger);margin-bottom:6px;line-height:1.4;">${alertText}</div>`;
-    }
-    document.getElementById('warning-text-detail').innerHTML = detailHtml;
-
-    // Findings
-    if (findings.length > 0) {
-      document.getElementById('safety-findings-detail').innerHTML = findings.map(f => {
-        const cls = f.severity === 'contraindicated' ? 'finding-contra'
-          : f.severity === 'major' ? 'finding-major'
-          : f.severity === 'moderate' ? 'finding-moderate' : 'finding-warning';
-        const icon = f.severity === 'contraindicated' || f.severity === 'major'
-          ? '<svg class="i i-xs" viewBox="0 0 24 24" style="flex-shrink:0;margin-top:1px;"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>'
-          : '<svg class="i i-xs" viewBox="0 0 24 24" style="flex-shrink:0;margin-top:1px;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
-        return `<div class="finding-item ${cls}">${icon} <span><strong>${f.severity.toUpperCase()}:</strong> ${f.reason}</span></div>`;
-      }).join('');
-    } else {
-      document.getElementById('safety-findings-detail').innerHTML = '';
-    }
-
-    show('safety-block-wrap');
-    _safetyAlertCount++;
-    updateStats();
-  } else {
-    hide('safety-block-wrap');
-  }
-
-  // Backward compat hidden elements
-  if (alertText) {
-    document.getElementById('warning-title').textContent = alertText.toLowerCase().includes('allerg') ? 'Allergy Conflict' : 'Safety Alert';
-    document.getElementById('warning-text').textContent = alertText;
-  }
-
-  // ═══ AI CLINICAL CARD ═══
-  // Summary line
-  setText('r-diag', d.summary || d.ai_diagnosis || '—');
-
-  // Prescription table
-  const rxList = d.rx || [];
-  if (rxList.length > 0) {
-    let tbl = '<table class="rx-table"><thead><tr><th>Drug</th><th>Dose</th><th>Freq</th><th>Duration</th></tr></thead><tbody>';
-    rxList.forEach(r => {
-      tbl += `<tr><td>${r.drug||'—'}</td><td>${r.dose||'—'}</td><td>${r.frequency||'—'}</td><td>${r.duration||'—'}</td></tr>`;
-    });
-    tbl += '</tbody></table>';
-    document.getElementById('rx-table-wrap').innerHTML = tbl;
-  } else {
-    document.getElementById('rx-table-wrap').innerHTML =
-      `<table class="rx-table"><thead><tr><th>Drug</th><th>Dose</th></tr></thead><tbody>` +
-      `<tr><td>${d.prescription?.medicine_name||'—'}</td><td>${d.prescription?.dosage||'—'}</td></tr></tbody></table>`;
-  }
-
-  // Memory chips
-  const chips = document.getElementById('memory-chips');
-  const emptyNote = document.getElementById('memory-empty-note');
-  emptyNote.classList.add('hide');
-
-  const memFacts = d.memory_facts || [];
-  if (memFacts.length > 0) {
-    chips.innerHTML = memFacts.slice(0, 4).map(f => {
-      const fl = f.toLowerCase();
-      let cls = 'chip';
-      if (fl.includes('allerg')) cls = 'chip chip-red';
-      else if (fl.includes('diabetes') || fl.includes('hypertension')) cls = 'chip chip-blue';
-      else if (fl.includes('metformin') || fl.includes('prescri')) cls = 'chip chip-green';
-      return `<span class="${cls}">${f}</span>`;
-    }).join('');
-  } else if (d.is_new_patient) {
-    chips.innerHTML = '';
-    emptyNote.classList.remove('hide');
-  } else if (!d.use_memory) {
-    chips.innerHTML = '<span class="chip chip-new">Memory not used</span>';
-  } else {
-    chips.innerHTML = '<span class="chip chip-muted">No relevant memories</span>';
-  }
-
-  // Advice + follow-up
-  const adviceList = d.advice || [];
-  if (adviceList.length > 0) {
-    document.getElementById('r-advice').innerHTML = adviceList.slice(0, 3).map(a => `<li>${a}</li>`).join('');
-    show('advice-wrap');
-  } else {
-    hide('advice-wrap');
-  }
-  const followUp = d.follow_up || '';
-  if (followUp) {
-    document.getElementById('r-followup').textContent = followUp;
-    show('r-followup');
-  } else {
-    hide('r-followup');
-  }
-
-  // Memory trace
-  const recallOk = d.use_memory !== false;
-  document.getElementById('trace-recall').innerHTML = recallOk ? '<span class="trace-ok">✓</span> recall()' : 'recall()';
-  document.getElementById('trace-reason').innerHTML = '<span class="trace-ok">✓</span> reason';
-  document.getElementById('trace-retain').innerHTML = recallOk ? '<span class="trace-ok">✓</span> retain()' : 'retain()';
-  document.getElementById('trace-saved').style.display = recallOk ? 'inline-flex' : 'none';
-
-  // Raw reasoning
-  const rawText = d.raw_reasoning || d.ai_reasoning || '';
-  document.getElementById('r-raw').textContent = rawText;
-  hide('raw-section');
-
-  show('result-card');
-
-  // ═══ DOCTOR DECISION CARD ═══
-  document.getElementById('draft-med').value = d.prescription?.medicine_name || '';
-  document.getElementById('draft-dose').value = d.prescription?.dosage || '';
-  _currentRxId = d.prescription?.prescription_id;
-  show('decision-card');
-  // Make sure draft section is visible, status hidden
-  document.getElementById('draft-section').style.display = '';
-  hide('status-sent'); hide('status-rejected');
-}
-
-function toggleRaw() {
-  const el = document.getElementById('raw-section');
-  const btn = document.querySelector('.raw-toggle');
-  if (el.classList.contains('hide')) {
-    el.classList.remove('hide');
-    btn.innerHTML = '<svg class="i i-xs" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg> Hide AI reasoning';
-  } else {
-    el.classList.add('hide');
-    btn.innerHTML = '<svg class="i i-xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg> Show AI reasoning';
-  }
-}
-
-/* ── Doctor: Approve ── */
-async function doApprove() {
-  if (!_currentRxId) return;
-  const btn = document.getElementById('btn-approve');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner spinner-white"></span> Sending…';
-  document.getElementById('btn-reject').disabled = true;
-  hide('draft-err');
-
-  try {
-    const res = await fetch(`${API}/doctor/approve`, {
-      method:'POST', headers: docHeaders(),
-      body: JSON.stringify({
-        prescription_id: _currentRxId,
-        medicine_name: document.getElementById('draft-med').value.trim(),
-        dosage: document.getElementById('draft-dose').value.trim(),
-      }),
-    });
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      setText('draft-err-text', d.detail || `Error ${res.status}`);
-      show('draft-err');
-      btn.disabled = false;
-      btn.innerHTML = '<svg class="i i-sm" viewBox="0 0 24 24" style="stroke:#fff;"><polyline points="20 6 9 17 4 12"/></svg> Approve & Send to Pharmacy';
-      document.getElementById('btn-reject').disabled = false;
-      return;
-    }
-    _currentRxId = null;
-    document.getElementById('draft-section').style.display = 'none';
-    show('status-sent');
-    showToast('Prescription approved and sent to pharmacy', 'green');
-    updateStats();
-  } catch(e) {
-    setText('draft-err-text', e.message);
-    show('draft-err');
-    btn.disabled = false;
-    btn.innerHTML = '<svg class="i i-sm" viewBox="0 0 24 24" style="stroke:#fff;"><polyline points="20 6 9 17 4 12"/></svg> Approve & Send to Pharmacy';
-    document.getElementById('btn-reject').disabled = false;
-  }
-}
-
-/* ── Doctor: Reject (with confirmation) ── */
-function confirmReject() {
-  showConfirm(
-    'Reject this suggestion?',
-    'The AI-suggested prescription will be discarded. No prescription will be sent to the pharmacy. You can always run a new consultation.',
-    doReject
-  );
-}
-
-async function doReject() {
-  if (!_currentRxId) return;
-  document.getElementById('btn-approve').disabled = true;
-  document.getElementById('btn-reject').disabled = true;
-
-  try {
-    await fetch(`${API}/doctor/reject`, {
-      method:'POST', headers: docHeaders(),
-      body: JSON.stringify({ prescription_id: _currentRxId }),
-    });
-    _currentRxId = null;
-    document.getElementById('draft-section').style.display = 'none';
-    show('status-rejected');
-    showToast('Prescription rejected', 'amber');
-  } catch(e) {
-    document.getElementById('btn-approve').disabled = false;
-    document.getElementById('btn-reject').disabled = false;
-  }
-}
-
-/* ── Doctor: Compare ── */
-async function doCompare() {
-  hideFormErr();
-  const pid = document.getElementById('pid').value;
-  const sym = document.getElementById('sym').value.trim();
-  if (!pid) { showFormErr('Please select a patient.'); return; }
-  if (!sym) { showFormErr('Please describe symptoms.'); return; }
-
-  hide('result-empty'); hide('result-card'); hide('safety-block-wrap'); hide('decision-card');
-  show('compare-card');
-  document.getElementById('compare-grid').style.display = 'none';
-  show('compare-loading');
-  lockConsult(true);
-
-  try {
-    const rOff = await fetch(`${API}/doctor/visit`, {
-      method:'POST', headers:docHeaders(),
-      body:JSON.stringify({patient_id:pid, symptoms:sym, use_memory:false})
-    });
-    const rOn = await fetch(`${API}/doctor/visit`, {
-      method:'POST', headers:docHeaders(),
-      body:JSON.stringify({patient_id:pid, symptoms:sym, use_memory:true})
-    });
-    if (!rOff.ok || !rOn.ok) { showFormErr('Server error during comparison'); hide('compare-card'); return; }
-    const [dOff, dOn] = await Promise.all([rOff.json(), rOn.json()]);
-
-    const medDiff = dOff.prescription?.medicine_name !== dOn.prescription?.medicine_name;
-
-    document.getElementById('cmp-without').innerHTML = formatCmp(dOff, false, medDiff);
-    document.getElementById('cmp-with').innerHTML = formatCmp(dOn, true, medDiff);
-    document.getElementById('compare-grid').style.display = 'grid';
-  } catch(e) {
-    showFormErr(e.message); hide('compare-card');
-  } finally {
-    hide('compare-loading'); lockConsult(false);
-  }
-}
-
-function formatCmp(d, hasMem, highlightMed) {
-  const alertHtml = (d.alert || d.warning)
-    ? `<div class="alert alert-red" style="margin-bottom:8px;font-size:12px;padding:6px 10px;"><svg class="i i-sm" viewBox="0 0 24 24" style="flex-shrink:0;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg> ${d.alert||d.warning}</div>`
-    : '';
-
-  const summary = d.summary || d.ai_diagnosis || '—';
-
-  const rxList = d.rx || [];
-  let rxHtml;
-  if (rxList.length > 0) {
-    rxHtml = rxList.map(r => {
-      const name = highlightMed ? `<span class="diff-highlight">${r.drug}</span>` : r.drug;
-      return `<div style="font-size:13px;font-weight:600;color:var(--primary);">${name}</div><div style="font-size:12px;color:var(--muted);">${r.dose} ${r.frequency} × ${r.duration}</div>`;
-    }).join('');
-  } else {
-    const medName = d.prescription?.medicine_name || '—';
-    const name = highlightMed ? `<span class="diff-highlight">${medName}</span>` : medName;
-    rxHtml = `<div style="font-size:13px;font-weight:600;color:var(--primary);">${name}</div><div style="font-size:12px;color:var(--muted);">${d.prescription?.dosage||'—'}</div>`;
-  }
-
-  const memFacts = d.memory_facts || [];
-  let memHtml;
-  if (hasMem && memFacts.length > 0) {
-    memHtml = '<div class="chip-list" style="margin-top:6px;">' + memFacts.slice(0,3).map(f => `<span class="chip" style="font-size:11px;">${f}</span>`).join('') + '</div>';
-  } else if (hasMem) {
-    memHtml = '<div style="font-size:11px;color:var(--muted);margin-top:4px;">No memories recalled</div>';
-  } else {
-    memHtml = '<div style="font-size:11px;color:var(--warn);margin-top:4px;">Memory disabled</div>';
-  }
-
-  return `
-    ${alertHtml}
-    <div style="font-size:13px;font-weight:600;margin-bottom:6px;line-height:1.3;">${summary}</div>
-    <div class="result-label">Prescription</div>
-    ${rxHtml}
-    ${memHtml}
-  `;
-}
-
-/* ── Doctor: Risk Profile ── */
-async function loadRisk() {
-  const pid = document.getElementById('pid').value;
-  if (!pid) { showFormErr('Select a patient first.'); return; }
-  const btn = document.getElementById('btn-risk');
-  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Synthesizing…';
-  hide('risk-err'); hide('risk-result');
-  show('risk-loading');
-
-  try {
-    const res = await fetch(`${API}/patient/${pid}/summary`, { headers: docAuthOnly() });
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      setText('risk-err-text', d.detail || `Error ${res.status}`);
-      show('risk-err');
-      return;
-    }
-    const data = await res.json();
-    const s = data.structured || {};
-    let html = '';
-    if (s.headline) {
-      html += `<div class="risk-headline">${s.headline}</div>`;
-    }
-    if (s.risks && s.risks.length > 0) {
-      html += '<div class="result-label" style="margin-top:8px;">Risks</div><ul class="risk-list">';
-      s.risks.forEach(r => { html += `<li>${r}</li>`; });
-      html += '</ul>';
-    }
-    if (s.trends && s.trends.length > 0) {
-      html += '<div class="result-label" style="margin-top:8px;">Trends</div><ul class="risk-list">';
-      s.trends.forEach(t => { html += `<li>${t}</li>`; });
-      html += '</ul>';
-    }
-    const fullText = s.full_text || data.summary || '';
-    if (fullText) {
-      html += '<button class="raw-toggle" style="margin-top:8px;" onclick="this.nextElementSibling.classList.toggle(\'hide\');this.textContent=this.textContent===\'Show details\'?\'Hide details\':\'Show details\'">Show details</button>';
-      html += `<div class="raw-text hide">${fullText}</div>`;
-    }
-    if (!html) html = data.summary || 'No summary available.';
-    document.getElementById('risk-result').innerHTML = html;
-    show('risk-result');
-  } catch(e) {
-    setText('risk-err-text', `Connection error: ${e.message}`);
-    show('risk-err');
-  } finally {
-    hide('risk-loading');
-    btn.disabled = false;
-    btn.innerHTML = '<svg class="i i-sm" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg> Generate risk profile';
-  }
-}
-
-/* ══════════════════════════════════════════════════════════════
-   PATIENTS
-   ══════════════════════════════════════════════════════════════ */
-async function loadPatients() {
-  try {
-    const res = await fetch(`${API}/patients`, { headers: docAuthOnly() });
-    if (!res.ok) return;
-    const data = await res.json();
-    const patients = data.patients || [];
-
-    hide('patients-loading');
-
-    if (patients.length === 0) {
-      show('patients-empty');
-      return;
-    }
-
-    const tbody = document.getElementById('patients-body');
-    tbody.innerHTML = patients.map(p => {
-      const visitDate = p.last_visit ? new Date(p.last_visit).toLocaleDateString() : '—';
-      return `<tr>
-        <td><strong>${p.patient_id}</strong></td>
-        <td>${p.last_medicine || '—'}</td>
-        <td>${p.last_dosage || '—'}</td>
-        <td class="num">${p.visit_count || 0}</td>
-        <td class="text-muted">${visitDate}</td>
-      </tr>`;
-    }).join('');
-    show('patients-table');
-
-    // Update nav badge
-    const badge = document.getElementById('nav-patient-count');
-    badge.textContent = patients.length;
-    badge.style.display = 'flex';
-  } catch(e) {
-    console.warn('loadPatients error:', e);
-  }
-}
-
-/* ══════════════════════════════════════════════════════════════
-   PHARMACY
-   ══════════════════════════════════════════════════════════════ */
-
-let pendingTimer = null;
-
-async function loadPending() {
-  try {
-    const res = await fetch(`${API}/pharmacy/pending`, { headers: phHeaders() });
-    if (!res.ok) return;
-    const data = await res.json();
-    const list = data.pending || [];
-
-    hide('pending-loading');
-
-    // Update nav badge
-    const badge = document.getElementById('nav-pending-count');
-    if (list.length > 0) {
-      badge.textContent = list.length;
-      badge.style.display = 'flex';
-    } else {
-      badge.style.display = 'none';
-    }
-
-    if (list.length === 0) {
-      show('pending-empty');
-      hide('pending-cards');
-    } else {
-      hide('pending-empty');
-      const container = document.getElementById('pending-cards');
-      container.innerHTML = list.map(p => {
-        const patientName = PATIENTS[p.patient_id]?.name || p.patient_id;
-        return `
-        <div class="rx-card">
-          <div class="rx-card-patient">
-            <svg class="i i-sm" viewBox="0 0 24 24" style="color:var(--muted);"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            ${patientName}
-          </div>
-          <div class="rx-card-drug">${p.medicine_name}</div>
-          <div class="rx-card-dose">${p.dosage || '—'}</div>
-          <div class="rx-card-time" style="font-family:monospace;">${p.prescription_id}</div>
-          <div class="rx-card-footer">
-            <span class="status-pill pill-pending">Awaiting</span>
-            <span style="flex:1;"></span>
-            <button class="btn btn-green btn-sm" id="disp-${p.prescription_id}" onclick="doDispense('${p.prescription_id}', this)">
-              <svg class="i i-sm" viewBox="0 0 24 24" style="stroke:#fff;"><polyline points="20 6 9 17 4 12"/></svg>
-              Dispense
-            </button>
-          </div>
-        </div>
-      `}).join('');
-      show('pending-cards');
-    }
-  } catch(e) {
-    console.warn('loadPending error:', e);
-  }
-
-  if (pendingTimer) clearTimeout(pendingTimer);
-  if (document.getElementById('page-pharmacy').classList.contains('active')) {
-    pendingTimer = setTimeout(loadPending, 5000);
-  }
-}
-
-async function doDispense(rxId, btnEl) {
-  btnEl.disabled = true;
-  btnEl.innerHTML = '<span class="spinner spinner-white"></span>';
-  hide('dispense-msg');
-
-  try {
-    const res = await fetch(`${API}/pharmacy/dispense`, {
-      method:'POST', headers: phHeaders(),
-      body: JSON.stringify({ prescription_id: rxId }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      showDispenseMsg('red', `${data.detail || 'Dispense failed'}`);
-      btnEl.disabled = false; btnEl.textContent = 'Dispense';
-      return;
-    }
-
-    if (data.substitution) {
-      const alt = data.substitution.substitute || data.substitution.alternative || 'unknown';
-      const reason = data.substitution.reason || '';
-      showDispenseMsg('amber', `Out of stock: ${data.original_medicine}. Substituted: <strong>${alt}</strong>. <span style="color:var(--muted);font-weight:400;">${reason}</span>`);
-    } else {
-      showDispenseMsg('green', `Dispensed <strong>${data.dispensed_medicine}</strong> for ${PATIENTS[data.patient_id]?.name || data.patient_id}. Inventory updated.`);
-      if (data.stock_warning) {
-        showToast(`Restock alert: ${data.dispensed_medicine}`, 'amber', 5000);
-      }
-    }
-
-    loadPending();
-    loadInventory();
-  } catch(e) {
-    showDispenseMsg('red', e.message);
-    btnEl.disabled = false; btnEl.textContent = 'Dispense';
-  }
-}
-
-function showDispenseMsg(type, msg) {
-  const el = document.getElementById('dispense-msg');
-  const icons = {
-    green: '<svg class="i i-sm" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
-    amber: '<svg class="i i-sm" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
-    red: '<svg class="i i-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>'
-  };
-  el.className = `alert alert-${type}`;
-  el.innerHTML = `<span class="alert-icon">${icons[type]||''}</span><div>${msg}</div>`;
-  show('dispense-msg');
-  setTimeout(() => hide('dispense-msg'), 8000);
-}
-
-async function loadInventory() {
-  try {
-    const h = {};
-    if (pharmacistToken) h['Authorization'] = `Bearer ${pharmacistToken}`;
-    const res = await fetch(`${API}/inventory`, { headers: h });
-    if (!res.ok) return;
-    const data = await res.json();
-    _inventoryData = data.inventory || [];
-    hide('inv-loading');
-    renderInventory(_inventoryData);
-
-    // Update low-stock counts
-    const lowCount = _inventoryData.filter(m => m.quantity <= m.reorder_threshold).length;
-    const badge = document.getElementById('nav-low-stock');
-    if (lowCount > 0) {
-      badge.textContent = lowCount;
-      badge.style.display = 'flex';
-    } else {
-      badge.style.display = 'none';
-    }
-  } catch(e) {
-    console.warn('loadInventory error:', e);
-  }
-}
-
-function renderInventory(inv) {
-  const tbody = document.getElementById('inv-body');
-  if (inv.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:20px;">No matching medicines</td></tr>';
-    show('inv-table');
-    return;
-  }
-  tbody.innerHTML = inv.map(m => {
-    const out = m.quantity === 0;
-    const low = m.quantity <= m.reorder_threshold;
-    let statusHtml, rowBg;
-    if (out) {
-      statusHtml = '<span style="display:inline-block;font-size:10px;font-weight:700;padding:3px 10px;border-radius:100px;background:var(--red-lt);color:var(--red);text-transform:uppercase;letter-spacing:.04em;">Out of Stock</span>';
-      rowBg = 'background:var(--red-lt);';
-    } else if (low) {
-      statusHtml = '<span style="display:inline-block;font-size:10px;font-weight:700;padding:3px 10px;border-radius:100px;background:var(--amber-lt);color:var(--amber);text-transform:uppercase;letter-spacing:.04em;">Low Stock</span>';
-      rowBg = '';
-    } else {
-      statusHtml = '<span style="display:inline-block;font-size:10px;font-weight:700;padding:3px 10px;border-radius:100px;background:var(--green-lt);color:var(--green);text-transform:uppercase;letter-spacing:.04em;">In Stock</span>';
-      rowBg = '';
-    }
-    return `<tr style="${rowBg}"><td>${m.medicine_name}</td><td class="num">${m.quantity}</td><td class="num">${m.reorder_threshold}</td><td>${statusHtml}</td></tr>`;
-  }).join('');
-  show('inv-table');
-}
-
-function filterInventory() {
-  const q = document.getElementById('inv-search').value.toLowerCase();
-  const lowOnly = document.getElementById('inv-low-only').checked;
-  let filtered = _inventoryData;
-  if (q) filtered = filtered.filter(m => m.medicine_name.toLowerCase().includes(q));
-  if (lowOnly) filtered = filtered.filter(m => m.quantity <= m.reorder_threshold);
-  renderInventory(filtered);
-}
-
-/* ══════════════════════════════════════════════════════════════
-   OVERVIEW STATS
-   ══════════════════════════════════════════════════════════════ */
-async function updateStats() {
-  try {
-    // Pending count
-    const pRes = await fetch(`${API}/pharmacy/pending`, { headers: phHeaders() });
-    if (pRes.ok) {
-      const pData = await pRes.json();
-      const pending = (pData.pending || []).length;
-      document.getElementById('stat-pending').textContent = pending;
-    }
-
-    // Inventory
-    const iRes = await fetch(`${API}/inventory`, { headers: phHeaders() });
-    if (iRes.ok) {
-      const iData = await iRes.json();
-      const inv = iData.inventory || [];
-      const lowCount = inv.filter(m => m.quantity <= m.reorder_threshold).length;
-      document.getElementById('stat-low-stock').textContent = lowCount;
-    }
-
-    // Consultations today (from patients endpoint)
-    const ptRes = await fetch(`${API}/patients`, { headers: docAuthOnly() });
-    if (ptRes.ok) {
-      const ptData = await ptRes.json();
-      const patients = ptData.patients || [];
-      // Count total visits
-      const totalVisits = patients.reduce((sum, p) => sum + (p.visit_count || 0), 0);
-      document.getElementById('stat-consults').textContent = totalVisits;
-    }
-
-    document.getElementById('stat-alerts').textContent = _safetyAlertCount;
-  } catch(e) {
-    console.warn('updateStats error:', e);
-  }
-}
-
-/* ── Health check → update status indicators ── */
-async function checkHealth() {
-  try {
-    const res = await fetch(`${API}/health`);
-    if (res.ok) {
-      const data = await res.json();
-      const hi = data.integrations || {};
-
-      const hDot = document.querySelector('#status-hindsight .status-dot');
-      hDot.className = `status-dot ${hi.hindsight ? 'dot-green dot-pulse' : 'dot-red'}`;
-      document.querySelector('#status-hindsight').lastChild.textContent = hi.hindsight ? ' Hindsight connected' : ' Hindsight offline';
-
-      const aDot = document.querySelector('#status-ai .status-dot');
-      aDot.className = `status-dot ${hi.groq ? 'dot-green dot-pulse' : 'dot-red'}`;
-      document.querySelector('#status-ai').lastChild.textContent = hi.groq ? ' AI online' : ' AI offline';
-
-      if (data.demo_mode) {
-        document.getElementById('status-demo').style.display = 'flex';
-        document.getElementById('demo-tag').style.display = 'inline-flex';
-      }
-    }
-  } catch(e) {
-    console.warn('Health check failed:', e);
-  }
-}
-
-/* ── Boot ── */
-(async function boot() {
-  await autoLogin();
-  checkHealth();
-  loadPending();
-  loadInventory();
-  updateStats();
-})();
-</script>
+<script src="/static/auth.js" defer></script>
+<script src="/static/index.js" defer></script>
 </body>
 </html>

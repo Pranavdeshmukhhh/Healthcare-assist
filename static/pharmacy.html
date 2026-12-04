@@ -151,6 +151,28 @@
 
     /* ── Toast ── */
     #_toast { position: fixed; bottom: 20px; right: 20px; background: #111; color: #fff; padding: 12px 16px; border-radius: 9px; font-size: 13px; z-index: 999; opacity: 0; transition: opacity .3s; pointer-events: none; }
+
+    /* ── Live Drug Lookup panel ── */
+    .btn-sm:active, .btn-dispense:active, .lookup-btn:active { transform: scale(0.97); transition: transform 100ms ease-out; }
+    .lookup-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .lookup-input { flex: 1; padding: 8px 11px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; font-family: inherit; background: #fafafa; outline: none; }
+    .lookup-input:focus { border-color: var(--blue); background: var(--white); }
+    .lookup-btn { padding: 8px 14px; border: none; border-radius: 7px; background: var(--blue); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
+    .lookup-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .lookup-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+    .tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 100px; font-size: 11px; font-weight: 600; }
+    .tag-blue { background: var(--blue-lt); color: var(--blue); }
+    .tag-green { background: var(--green-lt); color: var(--green); }
+    .tag-orange { background: var(--orange-lt); color: var(--orange); }
+    .tag-gray { background: #f3f4f6; color: #374151; }
+    .lookup-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 13px; }
+    .lookup-sec { margin-top: 10px; }
+    .lookup-sec-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 4px; }
+    .lookup-boxed { background: var(--red-lt); border: 1px solid #fca5a5; border-radius: 7px; padding: 8px 10px; color: #991b1b; font-weight: 600; font-size: 12px; }
+    .lookup-list { padding-left: 18px; font-size: 12px; color: #374151; line-height: 1.55; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
+    }
   </style>
 </head>
 <body>
@@ -169,7 +191,7 @@
   <div class="col col-left">
     <div class="col-hd">
       <span class="col-title">Pending Prescriptions</span>
-      <button class="btn-sm" id="btn-ref" onclick="loadQueue(true)">↻ Refresh</button>
+      <button class="btn-sm" id="btn-ref">↻ Refresh</button>
     </div>
     <div class="loading" id="q-load"><div class="spin"></div> Loading prescriptions…</div>
     <div class="fetch-err" id="q-err"></div>
@@ -189,14 +211,28 @@
       </div>
     </div>
 
+    <!-- Live Drug Lookup (Local KB + OpenFDA/RxNorm) -->
+    <div class="card">
+      <div class="card-head"><div class="card-head-title">🔎 Check Any Medicine (Local KB + OpenFDA/RxNorm)</div></div>
+      <div class="card-body">
+        <div class="lookup-row">
+          <input type="text" class="lookup-input" id="lookup-input" placeholder="e.g. Brufen, Augmentin, Apixaban…">
+          <button class="lookup-btn" id="btn-lookup">Lookup</button>
+        </div>
+        <div class="loading" id="lookup-loading"><div class="spin"></div> Checking Local KB &amp; RxNorm/OpenFDA…</div>
+        <div class="fetch-err" id="lookup-err"></div>
+        <div id="lookup-result"></div>
+      </div>
+    </div>
+
     <div class="divider"></div>
 
     <!-- Inventory -->
     <div class="col-hd">
       <span class="col-title">Inventory <span id="inv-count" style="font-weight:400;text-transform:none;letter-spacing:0;"></span></span>
-      <button class="btn-sm" onclick="loadInv()">Refresh</button>
+      <button class="btn-sm" id="btn-inv-ref">Refresh</button>
     </div>
-    <input type="text" class="inv-search" id="inv-search" placeholder="🔍  Search medicines…" oninput="filterInv()">
+    <input type="text" class="inv-search" id="inv-search" placeholder="🔍  Search medicines…">
     <div class="loading" id="i-load"><div class="spin"></div> Loading…</div>
     <div class="fetch-err" id="i-err"></div>
     <div id="inv"></div>
@@ -206,180 +242,8 @@
 
 <div id="_toast"></div>
 
-<script>
-const API = '';
-let prevCount = null;
-let cdVal = 15, cdTimer = null;
-let allInventory = [];
-
-function showErr(id,m){ const e=document.getElementById(id); e.textContent=m; e.classList.add('show'); }
-function hideErr(id){ document.getElementById(id).classList.remove('show'); }
-function showLoad(id){ document.getElementById(id).classList.add('show'); }
-function hideLoad(id){ document.getElementById(id).classList.remove('show'); }
-
-/* ── Queue ── */
-async function loadQueue(manual=false){
-  if(manual) document.getElementById('btn-ref').disabled=true;
-  hideErr('q-err');
-  showLoad('q-load');
-  try {
-    const res = await fetch(`${API}/pharmacy/pending`);
-    if(!res.ok){ let d=`Error ${res.status}`; try{d=(await res.json()).detail||d;}catch{} showErr('q-err',`❌ ${d}`); return; }
-    const data = await res.json();
-    const list = data.pending || [];
-
-    if(prevCount !== null && list.length > prevCount){
-      const n = list.length - prevCount;
-      toast(`💊 ${n} new prescription${n>1?'s':''} from doctor`);
-    }
-    prevCount = list.length;
-
-    const el = document.getElementById('queue');
-    if(list.length === 0){ el.innerHTML='<div class="empty">No pending prescriptions right now.</div>'; return; }
-
-    el.innerHTML = list.map(rx => `
-      <div class="rx-card" id="rx-${rx.prescription_id}">
-        <div class="rx-info">
-          <div class="rx-id">${rx.prescription_id}</div>
-          <div class="rx-pt">👤 ${rx.patient_id}</div>
-          <div class="rx-med">${rx.medicine_name}</div>
-          <div class="rx-dose">${rx.dosage}</div>
-          <div class="rx-time">${new Date(rx.created_at).toLocaleTimeString()}</div>
-        </div>
-        <button class="btn-dispense" id="db-${rx.prescription_id}"
-                onclick="dispense('${rx.prescription_id}')">Dispense</button>
-      </div>
-    `).join('');
-  } catch(e){ showErr('q-err',`❌ ${e.message}`); }
-  finally {
-    hideLoad('q-load');
-    if(manual) document.getElementById('btn-ref').disabled=false;
-  }
-}
-
-/* ── Dispense ── */
-async function dispense(rxId){
-  const btn = document.getElementById(`db-${rxId}`);
-  const item = document.getElementById(`rx-${rxId}`);
-  if(btn) btn.disabled=true;
-  if(item) item.classList.add('processing');
-
-  hideErr('d-err');
-  showLoad('d-load');
-  document.getElementById('d-result').innerHTML = '';
-
-  try {
-    const res = await fetch(`${API}/pharmacy/dispense`,{
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({prescription_id: rxId}),
-    });
-    if(!res.ok){
-      let d=`Error ${res.status}`; try{d=(await res.json()).detail||d;}catch{}
-      showErr('d-err',`❌ ${d}`);
-      if(item) item.classList.remove('processing');
-      if(btn) btn.disabled=false;
-      return;
-    }
-    const d = await res.json();
-
-    let html = `
-      <div class="field"><div class="field-lbl">Patient</div><div class="field-val">${d.patient_id}</div></div>
-      <div class="field"><div class="field-lbl">Dispensed Medicine</div><div class="field-val big">${d.dispensed_medicine}</div></div>
-      <div class="field"><div class="field-lbl">Dosage</div><div class="field-val">${d.dosage}</div></div>`;
-
-    if(d.substitution){
-      html += `<div class="alert alert-orange"><strong>⚡ Substitution</strong> — "${d.original_medicine}" was out of stock.<br>
-        Alternative: <strong>${d.substitution.alternative}</strong><br>${d.substitution.reason}</div>`;
-    }
-    if(d.stock_warning){
-      html += `<div class="alert alert-red">⚠️ ${d.stock_warning}</div>`;
-      loadInv();
-    }
-    if(d.patient_context){
-      html += `<div class="field"><div class="field-lbl">Patient Memory</div><div class="mem-box">${d.patient_context}</div></div>`;
-    }
-
-    document.getElementById('d-result').innerHTML = html;
-
-    if(item){
-      item.style.transition = 'opacity .4s';
-      item.style.opacity = '0';
-      setTimeout(()=>loadQueue(), 500);
-    }
-  } catch(e){
-    showErr('d-err',`❌ ${e.message}`);
-    if(item) item.classList.remove('processing');
-    if(btn) btn.disabled=false;
-  } finally {
-    hideLoad('d-load');
-  }
-}
-
-/* ── Inventory ── */
-async function loadInv(){
-  hideErr('i-err');
-  showLoad('i-load');
-  document.getElementById('inv-search').value = '';
-  try {
-    const res = await fetch(`${API}/inventory`);
-    if(!res.ok){ let d=`Error ${res.status}`; try{d=(await res.json()).detail||d;}catch{} showErr('i-err',`❌ ${d}`); return; }
-    const data = await res.json();
-    allInventory = (data.inventory||[]).sort((a,b)=>{
-      const aL=a.quantity<=a.reorder_threshold, bL=b.quantity<=b.reorder_threshold;
-      return aL===bL ? a.medicine_name.localeCompare(b.medicine_name) : aL?-1:1;
-    });
-    document.getElementById('inv-count').textContent = `— ${allInventory.length} items`;
-    renderInv(allInventory);
-  } catch(e){ showErr('i-err',`❌ ${e.message}`); }
-  finally { hideLoad('i-load'); }
-}
-
-function filterInv(){
-  const q = document.getElementById('inv-search').value.trim().toLowerCase();
-  const filtered = q ? allInventory.filter(m=>m.medicine_name.toLowerCase().includes(q)) : allInventory;
-  renderInv(filtered);
-}
-
-function renderInv(items){
-  if(items.length===0){ document.getElementById('inv').innerHTML='<div class="empty" style="padding:20px 0;">No medicines match your search.</div>'; return; }
-  document.getElementById('inv').innerHTML = `
-    <table>
-      <thead><tr><th>Medicine</th><th>Qty</th><th>Status</th></tr></thead>
-      <tbody>${items.map(m=>{
-        const low = m.quantity <= m.reorder_threshold;
-        return `<tr class="${low?'low':''}">
-          <td>${m.medicine_name}</td>
-          <td class="${low?'qty-low':'qty-ok'}">${m.quantity}</td>
-          <td><span class="badge ${low?'badge-low':'badge-ok'}">${low?'⚠️ Low':'✅ OK'}</span></td>
-        </tr>`;
-      }).join('')}</tbody>
-    </table>`;
-}
-
-/* ── Toast ── */
-function toast(msg){
-  const t = document.getElementById('_toast');
-  t.textContent = msg; t.style.opacity='1'; t.style.pointerEvents='all';
-  setTimeout(()=>{ t.style.opacity='0'; t.style.pointerEvents='none'; }, 4500);
-}
-
-/* ── Countdown ── */
-function resetCd(){ cdVal=15; document.getElementById('cd').textContent='15s'; }
-function startCd(){
-  if(cdTimer) clearInterval(cdTimer);
-  cdTimer = setInterval(()=>{
-    cdVal--;
-    document.getElementById('cd').textContent = cdVal+'s';
-    if(cdVal<=0){ loadQueue(); resetCd(); }
-  }, 1000);
-}
-
-/* ── Boot ── */
-loadQueue();
-loadInv();
-resetCd();
-startCd();
-</script>
+<script src="/static/auth.js" defer></script>
+<script src="/static/pharmacy.js" defer></script>
 <footer style="position:fixed;bottom:0;left:0;right:0;background:#fee2e2;color:#991b1b;text-align:center;padding:8px 16px;font-size:12px;font-weight:600;border-top:1px solid #fca5a5;z-index:9999;">
   ⚠️ Decision support only. A licensed doctor must review every prescription before it reaches a patient.
 </footer>

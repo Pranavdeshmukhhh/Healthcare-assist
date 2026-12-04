@@ -1,30 +1,39 @@
 """
-SQLite connection management and schema initialisation.
+Database initialisation, inventory seeding, and backward-compatible helpers.
 
-All callers must use `get_db()` as a context manager:
-
-    with get_db() as conn:
-        rows = conn.execute("SELECT ...").fetchall()
-
-The connection is always closed on exit, even if an exception is raised.
+Primary persistence runs through SQLAlchemy 2.x (`app/infrastructure/`) and
+`UnitOfWork`, supporting both PostgreSQL 16 (`DATABASE_URL`) and SQLite WAL mode.
 """
+from __future__ import annotations
+
 import datetime
 import logging
 import sqlite3
+from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Generator
+
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.config import settings
+from app.infrastructure.database import is_postgres, run_migrations
+from app.infrastructure.models import OrganizationModel, UserModel
+from app.infrastructure.unit_of_work import UnitOfWork
+from app.repositories.patient_repository import merge_unique, parse_json_list
+from app.services.tenant_context import DEFAULT_ORG_ID, DEFAULT_ORG_NAME
 
 log = logging.getLogger("clinic.db")
 
 
 @contextmanager
 def get_db() -> Generator[sqlite3.Connection, None, None]:
-    """Yield a SQLite connection; guaranteed to close on exit."""
-    conn = sqlite3.connect(settings.DB_PATH)
+    """Legacy SQLite connection helper retained for SQLite-specific tests."""
+    conn = sqlite3.connect(settings.DB_PATH, timeout=30.0)
     conn.row_factory = sqlite3.Row
     try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=30000;")
+        conn.execute("PRAGMA foreign_keys=ON;")
         yield conn
     finally:
         conn.close()
@@ -135,103 +144,122 @@ CORE_MEDS: list[tuple[str, int, int]] = [
 ]
 
 
+def ensure_organization(
+    org_id: str = DEFAULT_ORG_ID,
+    name: str = DEFAULT_ORG_NAME,
+) -> None:
+    """Idempotently ensure an organization row exists in `organizations`."""
+    now = datetime.datetime.now(datetime.UTC).isoformat()
+    with UnitOfWork(immediate_write=True, organization_id=org_id) as uow:
+        vals = {"id": org_id, "name": name, "created_at": now}
+        if is_postgres(uow.session):
+            uow.session.execute(
+                pg_insert(OrganizationModel)
+                .values(**vals)
+                .on_conflict_do_nothing(index_elements=[OrganizationModel.id])
+            )
+        else:
+            uow.session.execute(
+                sqlite_insert(OrganizationModel)
+                .values(**vals)
+                .on_conflict_do_nothing(index_elements=[OrganizationModel.id])
+            )
+        uow.commit()
+
+
 def init_db() -> None:
-    """Create all tables and upsert inventory seed data. Safe to call multiple times."""
-    with get_db() as conn:
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS inventory (
-                medicine_name      TEXT PRIMARY KEY,
-                quantity           INTEGER NOT NULL,
-                reorder_threshold  INTEGER NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS prescriptions (
-                prescription_id  TEXT PRIMARY KEY,
-                patient_id       TEXT NOT NULL,
-                medicine_name    TEXT NOT NULL,
-                dosage           TEXT NOT NULL,
-                notes            TEXT,
-                status           TEXT NOT NULL DEFAULT 'pending',
-                created_at       TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS seeded_patients (
-                patient_id   TEXT PRIMARY KEY,
-                seeded_at    TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS users (
-                username      TEXT PRIMARY KEY,
-                password_hash TEXT NOT NULL,
-                role          TEXT NOT NULL
-                              CHECK (role IN ('doctor', 'pharmacist', 'owner'))
-            );
-
-            CREATE TABLE IF NOT EXISTS audit_log (
-                id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp     TEXT NOT NULL,
-                actor         TEXT NOT NULL,
-                role          TEXT NOT NULL,
-                action        TEXT NOT NULL,
-                entity        TEXT,
-                entity_id     TEXT,
-                details_json  TEXT
-            );
-        """)
-        conn.executemany(
-            "INSERT OR REPLACE INTO inventory"
-            " (medicine_name, quantity, reorder_threshold) VALUES (?,?,?)",
-            CORE_MEDS,
-        )
-        conn.commit()
-    log.info("📦 DB initialised — %d medicines in inventory", len(CORE_MEDS))
+    """Apply Alembic migrations (`head`) and idempotently seed default organization & inventory."""
+    run_migrations()
+    ensure_organization(DEFAULT_ORG_ID, DEFAULT_ORG_NAME)
+    with UnitOfWork(immediate_write=True, organization_id=DEFAULT_ORG_ID) as uow:
+        uow.inventory.seed_if_missing(CORE_MEDS)
+        uow.commit()
+    log.info("📦 DB initialised via Alembic — %d core medicines ensured", len(CORE_MEDS))
 
 
 def seed_demo_users() -> None:
-    """
-    Seed three demo users only when DEMO_MODE=true.
-    Idempotent — skips users that already exist (INSERT OR IGNORE).
-    Passwords are hashed with bcrypt on first seed only.
-    """
+    """Seed three demo users only when DEMO_MODE=true (idempotent)."""
     if not settings.DEMO_MODE:
         return
 
     from app.services.auth import hash_password  # local import avoids circular dep at startup
 
+    ensure_organization(DEFAULT_ORG_ID, DEFAULT_ORG_NAME)
     demo_accounts = [
         ("doctor_demo",     "demo1234", "doctor"),
         ("pharmacist_demo", "demo1234", "pharmacist"),
         ("owner_demo",      "demo1234", "owner"),
     ]
 
-    with get_db() as conn:
+    with UnitOfWork(immediate_write=True, organization_id=DEFAULT_ORG_ID) as uow:
         for username, password, role in demo_accounts:
-            exists = conn.execute(
-                "SELECT 1 FROM users WHERE username = ?", (username,)
-            ).fetchone()
-            if not exists:
-                conn.execute(
-                    "INSERT INTO users (username, password_hash, role) VALUES (?,?,?)",
-                    (username, hash_password(password), role),
+            existing = uow.session.get(UserModel, username)
+            if existing is not None:
+                continue
+            vals = {
+                "username": username,
+                "organization_id": DEFAULT_ORG_ID,
+                "password_hash": hash_password(password),
+                "role": role,
+            }
+            if is_postgres(uow.session):
+                uow.session.execute(
+                    pg_insert(UserModel)
+                    .values(**vals)
+                    .on_conflict_do_nothing(index_elements=[UserModel.username])
                 )
-                log.info("👤 Demo user seeded: %s (%s)", username, role)
-        conn.commit()
+            else:
+                uow.session.execute(
+                    sqlite_insert(UserModel)
+                    .values(**vals)
+                    .on_conflict_do_nothing(index_elements=[UserModel.username])
+                )
+            log.info("👤 Demo user seeded: %s (%s)", username, role)
+        uow.commit()
 
 
-# ── Per-retain idempotency helpers ───────────────────────────────────────────
+# ── Convenience profile & idempotency wrappers ────────────────────────────────
+
+def get_patient_profile(
+    patient_id: str,
+    organization_id: str | None = None,
+) -> tuple[list[str], list[str]]:
+    with UnitOfWork(organization_id=organization_id) as uow:
+        return uow.patients.get_profile(patient_id)
+
+
+def upsert_patient_profile(
+    patient_id: str,
+    allergies: list[str],
+    current_meds: list[str],
+    organization_id: str | None = None,
+) -> tuple[list[str], list[str]]:
+    with UnitOfWork(immediate_write=True, organization_id=organization_id) as uow:
+        merged = uow.patients.upsert_profile(patient_id, allergies, current_meds)
+        uow.commit()
+        return merged
+
 
 def is_seed_key_done(seed_key: str) -> bool:
-    with get_db() as conn:
-        row = conn.execute(
-            "SELECT 1 FROM seeded_patients WHERE patient_id = ?", (seed_key,)
-        ).fetchone()
-    return row is not None
+    with UnitOfWork() as uow:
+        return uow.patients.is_seed_key_done(seed_key)
 
 
 def mark_seed_key_done(seed_key: str) -> None:
-    with get_db() as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO seeded_patients (patient_id, seeded_at) VALUES (?, ?)",
-            (seed_key, datetime.datetime.now().isoformat()),
-        )
-        conn.commit()
+    with UnitOfWork(immediate_write=True) as uow:
+        uow.patients.mark_seed_key_done(seed_key)
+        uow.commit()
+
+
+__all__ = [
+    "CORE_MEDS",
+    "get_db",
+    "get_patient_profile",
+    "init_db",
+    "is_seed_key_done",
+    "mark_seed_key_done",
+    "merge_unique",
+    "parse_json_list",
+    "seed_demo_users",
+    "upsert_patient_profile",
+]

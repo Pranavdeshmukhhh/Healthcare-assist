@@ -35,8 +35,9 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger("clinic.safety")
 
@@ -44,10 +45,11 @@ log = logging.getLogger("clinic.safety")
 _KB_PATH = Path(__file__).parent.parent.parent / "data" / "drug_knowledge.json"
 
 
-def _load_kb() -> dict:
+def _load_kb() -> dict[str, Any]:
     try:
         with open(_KB_PATH, encoding="utf-8") as fh:
-            return json.load(fh)
+            data = json.load(fh)
+            return data if isinstance(data, dict) else {}
     except FileNotFoundError:
         log.error("Drug knowledge base not found at %s", _KB_PATH)
         return {}
@@ -56,7 +58,7 @@ def _load_kb() -> dict:
         return {}
 
 
-_RAW_KB: dict = _load_kb()
+_RAW_KB: dict[str, Any] = _load_kb()
 
 # Separate cross-reactivity rules and metadata comment from drug entries
 _CROSS_REACTIVITY: dict = _RAW_KB.pop("_cross_reactivity", {})
@@ -71,7 +73,7 @@ for _generic, _entry in _RAW_KB.items():
 
 # -- Types --------------------------------------------------------------------
 
-class FindingType(str, Enum):
+class FindingType(StrEnum):
     ALLERGY           = "allergy"           # drug in patient's known allergy list
     CROSS_REACTIVITY  = "cross_reactivity"  # allergen-group cross-reactivity
     INTERACTION       = "interaction"       # drug-drug interaction
@@ -98,6 +100,10 @@ class Finding:
     def is_blocking(self) -> bool:
         """Return True if this finding must block approval without an override."""
         return self.severity == "contraindicated"
+
+    def is_major(self) -> bool:
+        """Return True if this finding requires explicit clinician acknowledgement."""
+        return self.severity == "major"
 
     def to_dict(self) -> dict:
         return {
@@ -135,6 +141,21 @@ def normalise(name: str) -> str:
 
 def normalise_list(names: list[str]) -> list[str]:
     return [normalise(n) for n in names if n and n.strip()]
+
+
+def get_kb_entry(drug_name: str) -> tuple[str, dict[str, Any] | None]:
+    """Return (normalised_name, kb_entry_or_none) for a drug name."""
+    norm = normalise(drug_name)
+    entry = _RAW_KB.get(norm)
+    return norm, entry if isinstance(entry, dict) else None
+
+
+def kb_drug_count() -> int:
+    """Return the number of drugs loaded in the deterministic knowledge base."""
+    return len(_RAW_KB)
+
+
+_BROAD_SUPERCLASSES: frozenset[str] = frozenset({"beta_lactam"})
 
 
 # -- Core checker -------------------------------------------------------------
@@ -206,15 +227,19 @@ def check_prescription(
                 ),
             ))
 
-        # 2b. Allergen-group allergy (e.g. allergy to "penicillin" blocks amoxicillin)
-        elif drug_groups & patient_allergen_groups:
-            matched_groups = drug_groups & patient_allergen_groups
+        # 2b. Allergen-group allergy (e.g. allergy to "penicillin" blocks amoxicillin).
+        # Broad superclasses (e.g. "beta_lactam") are excluded from direct
+        # contraindication unless explicitly documented as the patient's allergy,
+        # so penicillin allergies trigger major CROSS_REACTIVITY on cephalosporins.
+        elif direct_groups := (drug_groups & patient_allergen_groups) - (
+            _BROAD_SUPERCLASSES - set(norm_allergies)
+        ):
             findings.append(Finding(
                 severity="contraindicated",
                 type=FindingType.ALLERGY,
                 drug=drug,
                 reason=(
-                    f"Patient has a documented allergy to {', '.join(sorted(matched_groups))} group. "
+                    f"Patient has a documented allergy to {', '.join(sorted(direct_groups))} group. "
                     f"{drug} belongs to this group — administration is contraindicated."
                 ),
             ))
@@ -295,6 +320,11 @@ def has_blocking_findings(findings: list[Finding]) -> bool:
     return any(f.is_blocking() for f in findings)
 
 
+def has_major_findings(findings: list[Finding]) -> bool:
+    """True if any finding has severity 'major'."""
+    return any(f.is_major() for f in findings)
+
+
 def findings_summary(findings: list[Finding]) -> str:
     """
     Read-only plain-text summary for the LLM to paraphrase.
@@ -306,6 +336,23 @@ def findings_summary(findings: list[Finding]) -> str:
     return "Safety rule engine findings:\n" + "\n".join(lines)
 
 
+_NEGATION_PREFIX_RE = re.compile(
+    r"(?:^|\b)(?:no|not|without|denies|denied|negative\s+for|none)"
+    r"(?:\s+(?:known|documented|history\s+of|prior))*\s*$",
+    re.IGNORECASE,
+)
+
+_NON_DRUG_WORDS: frozenset[str] = frozenset({
+    "no", "not", "none", "known", "documented", "confirmed", "severe", "mild",
+    "moderate", "history", "prior", "drug", "drugs", "medication", "medications",
+    "medicine", "medicines", "med", "meds", "food", "foods", "seasonal",
+    "environmental", "latex", "pollen", "dust", "patient", "multiple", "any",
+    "all", "other", "new", "possible", "suspected", "reported", "reports",
+    "chart", "has", "have", "had", "with", "for", "of", "to", "a", "an",
+    "the", "is", "was", "were", "are", "due", "avoid", "avoided",
+})
+
+
 def extract_allergies_from_memory(memory_text: str) -> list[str]:
     """
     Best-effort heuristic: pull allergy mentions from Hindsight memory text.
@@ -315,19 +362,32 @@ def extract_allergies_from_memory(memory_text: str) -> list[str]:
     if not memory_text:
         return []
     patterns = [
-        r"allerg(?:y|ic|ies)\s+to\s+([\w\s,/+\-]+?)(?:\.|,|\n|;|$)",
-        r"known\s+allerg(?:y|ies)\s*[:\-]?\s*([\w\s,/+\-]+?)(?:\.|,|\n|;|$)",
-        r"adverse\s+reaction\s+to\s+([\w\s,/+\-]+?)(?:\.|,|\n|;|$)",
+        r"allerg(?:y|ic|ies)\s+to\s+([\w\s,/+\-]+?)(?:\.|;|\n|\(|$)",
+        r"known\s+allerg(?:y|ies)\s*[:\-]\s*([\w\s,/+\-]+?)(?:\.|;|\n|\(|$)",
+        r"adverse\s+reaction\s+to\s+([\w\s,/+\-]+?)(?:\.|;|\n|\(|$)",
+        r"\b([a-z0-9][a-z0-9+/\-]{1,29})\s+(?:allerg(?:y|ies)|sensitivity|intolerance)\b",
     ]
     found: list[str] = []
     for pattern in patterns:
         for match in re.finditer(pattern, memory_text, re.IGNORECASE):
+            prefix = memory_text[max(0, match.start() - 32):match.start()]
+            if _NEGATION_PREFIX_RE.search(prefix):
+                continue
             raw = match.group(1).strip()
             # Split on comma, slash, or the word 'and'
             for part in re.split(r"[,/]|\band\b", raw, flags=re.IGNORECASE):
-                part = part.strip()
+                part = re.sub(
+                    r"\s+(?:drugs?|medications?|medicines?|meds?)$",
+                    "",
+                    part.strip(),
+                    flags=re.IGNORECASE,
+                ).strip()
+                if not part or part.lower() in _NON_DRUG_WORDS:
+                    continue
                 norm = normalise(part)
-                # Only accept tokens that look like drug names (2-30 chars, no spaces)
+                if norm in _NON_DRUG_WORDS:
+                    continue
+                # Only accept tokens that look like drug names (3-30 chars, no spaces)
                 if norm and 2 < len(norm) <= 30 and " " not in norm:
                     found.append(norm)
     return list(dict.fromkeys(found))  # unique, order-preserving

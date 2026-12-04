@@ -28,7 +28,6 @@ from app.services.safety import (
     normalise,
 )
 
-
 # =============================================================================
 # Normalisation
 # =============================================================================
@@ -50,6 +49,11 @@ class TestNormalise:
     ])
     def test_normalise(self, raw, expected):
         assert normalise(raw) == expected
+
+    def test_augmentin_and_cotrimoxazole_normalise(self):
+        assert normalise("Augmentin 625mg") == "amoxicillin"
+        assert normalise("Amoxicillin+Clavulanate 625mg") == "amoxicillin"
+        assert normalise("Co-trimoxazole 480mg") == "cotrimoxazole"
 
 
 # =============================================================================
@@ -138,15 +142,30 @@ class TestCrossReactivity:
         assert cross[0].drug == "cephalexin"
 
     def test_penicillin_allergy_via_brand(self):
-        """Patient allergy listed as 'Mox' (amoxicillin brand) -> cross-reacts with cefixime."""
+        """Patient allergy listed as 'Novamox' (amoxicillin brand) -> major cross-reactivity, not blocking."""
         findings = check_prescription(
             patient_allergies=["Novamox"],   # brand of amoxicillin
             current_meds=[],
             proposed_items=["cefixime"],
         )
         cross = [f for f in findings if f.type == FindingType.CROSS_REACTIVITY]
+        allergy = [f for f in findings if f.type == FindingType.ALLERGY]
         assert len(cross) >= 1
         assert cross[0].severity == "major"
+        assert allergy == []
+        assert not has_blocking_findings(findings)
+
+    def test_amoxicillin_allergy_blocks_ampicillin_as_contraindicated(self):
+        """Same penicillin subgroup -> direct contraindicated ALLERGY."""
+        findings = check_prescription(
+            patient_allergies=["amoxicillin"],
+            current_meds=[],
+            proposed_items=["ampicillin"],
+        )
+        allergy = [f for f in findings if f.type == FindingType.ALLERGY]
+        assert len(allergy) == 1
+        assert allergy[0].severity == "contraindicated"
+        assert has_blocking_findings(findings)
 
     def test_sulfa_allergy_flags_sulfonylurea(self):
         """Sulfa-allergic patient prescribed glibenclamide (sulfonylurea)."""
@@ -495,6 +514,24 @@ class TestExtractAllergies:
         text = "Allergy to penicillin. Known allergies: penicillin."
         allergies = extract_allergies_from_memory(text)
         assert allergies.count("penicillin") == 1
+
+    def test_extracts_known_penicillin_allergy_and_nsaid_sensitivity(self):
+        ravi_text = (
+            "Known PENICILLIN ALLERGY — severe hives after Amoxicillin in 2018. "
+            "Reiterated penicillin allergy — documented in chart."
+        )
+        assert extract_allergies_from_memory(ravi_text) == ["penicillin"]
+
+        arjun_text = (
+            "Known NSAID sensitivity — ibuprofen causes GI bleeding. "
+            "NSAID sensitivity re-documented."
+        )
+        assert extract_allergies_from_memory(arjun_text) == ["nsaid"]
+
+    def test_negation_and_no_known_drug_allergies_no_false_positives(self):
+        assert extract_allergies_from_memory("No known drug allergies.") == []
+        assert extract_allergies_from_memory("Patient has no penicillin allergy.") == []
+        assert extract_allergies_from_memory("Denies aspirin sensitivity.") == []
 
 
 # =============================================================================

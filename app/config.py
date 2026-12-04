@@ -13,10 +13,19 @@ Never log the values of any secret fields.
 import logging
 from functools import lru_cache
 
-from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 log = logging.getLogger("clinic.config")
+
+_WEAK_JWT_SUBSTRINGS: tuple[str, ...] = (
+    "change-me",
+    "changeme",
+    "default",
+    "local-dev",
+    "secret",
+    "example",
+    "your_",
+)
 
 
 class Settings(BaseSettings):
@@ -42,7 +51,16 @@ class Settings(BaseSettings):
     TELEGRAM_CHAT_ID: str = ""
 
     # ── Database ─────────────────────────────────────────────────────────────
+    MIGRATION_DATABASE_URL: str = ""
+    DATABASE_URL: str = ""
     DB_PATH: str = "clinic.db"
+
+    # ── Outbox Worker ────────────────────────────────────────────────────────
+    OUTBOX_WORKER_ENABLED: bool = False
+    OUTBOX_MAX_RETRIES: int = 5
+
+    # ── Observability ────────────────────────────────────────────────────────
+    OTEL_EXPORTER_OTLP_ENDPOINT: str = ""
 
     # ── Authentication ────────────────────────────────────────────────────────
     # Change this to a random 32+ byte hex string in production.
@@ -56,6 +74,10 @@ class Settings(BaseSettings):
     # ── Rate limiting ─────────────────────────────────────────────────────────
     # Set to false in tests / DEMO_MODE to avoid spurious 429s.
     RATELIMIT_ENABLED: bool = True
+
+    # ── External drug lookup (NIH RxNorm + OpenFDA) ──────────────────────────
+    # Enabled automatically when DEMO_MODE=false; set true to allow in DEMO_MODE.
+    LIVE_DRUG_LOOKUP: bool = False
 
     # ── Derived convenience flags (booleans, never expose secrets) ────────────
     @property
@@ -74,11 +96,35 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
+    @staticmethod
+    def _normalize_db_url(raw: str) -> str:
+        url = raw.strip()
+        if url.startswith("postgresql://"):
+            return "postgresql+psycopg://" + url[len("postgresql://"):]
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg://" + url[len("postgres://"):]
+        return url
+
+    @property
+    def effective_database_url(self) -> str:
+        """Return runtime SQLAlchemy URL (`DATABASE_URL` or fallback `sqlite:///{DB_PATH}`)."""
+        url = self._normalize_db_url(self.DATABASE_URL)
+        return url or f"sqlite:///{self.DB_PATH}"
+
+    @property
+    def effective_migration_database_url(self) -> str:
+        """Return DDL owner URL (`MIGRATION_DATABASE_URL` if set, else `effective_database_url`)."""
+        url = self._normalize_db_url(self.MIGRATION_DATABASE_URL)
+        return url or self.effective_database_url
+
     # ── Startup validation ────────────────────────────────────────────────────
-    @model_validator(mode="after")
-    def _fail_closed(self) -> "Settings":
+    def validate_for_startup(self) -> None:
+        """
+        Fail closed if required production secrets are missing, short (<32 chars),
+        or contain weak/placeholder substrings when `DEMO_MODE=false`.
+        """
         if self.DEMO_MODE:
-            return self  # skip all required-key checks in demo / test mode
+            return  # skip all required-key checks in demo / test mode
 
         errors: list[str] = []
 
@@ -89,24 +135,33 @@ class Settings(BaseSettings):
                 "      DEMO_MODE=true uvicorn app.main:app"
             )
 
-        if self.JWT_SECRET == "change-me-in-production":
+        secret = (self.JWT_SECRET or "").strip()
+        secret_l = secret.lower()
+        if not secret or len(secret) < 32 or any(sub in secret_l for sub in _WEAK_JWT_SUBSTRINGS):
             errors.append(
-                "  • JWT_SECRET is still the default value.\n"
+                "  • JWT_SECRET is missing, shorter than 32 characters, or uses a placeholder value.\n"
                 "    Generate a secure random secret:\n"
                 "      python -c \"import secrets; print(secrets.token_hex(32))\"\n"
                 "    and set JWT_SECRET=<value> in your .env file."
             )
 
         if errors:
-            raise ValueError("\n\n❌  Production startup checks failed:\n\n" + "\n\n".join(errors))
+            raise SystemExit(
+                "\n\n❌  Production startup checks failed:\n\n" + "\n\n".join(errors)
+            )
 
-        return self
+
+def validate_for_startup(cfg: Settings | None = None) -> None:
+    """Validate provided (or global) Settings for production startup readiness."""
+    (cfg or settings).validate_for_startup()
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """Return the cached application settings singleton."""
-    return Settings()
+    """Return the cached, startup-validated application settings singleton."""
+    cfg = Settings()
+    cfg.validate_for_startup()
+    return cfg
 
 
 # Convenience alias — import `settings` directly in modules.

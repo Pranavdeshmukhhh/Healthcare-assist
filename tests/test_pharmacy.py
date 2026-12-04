@@ -107,3 +107,189 @@ def test_inventory_amoxicillin_500_out_of_stock(client, pharmacist_headers):
 def test_inventory_unauthenticated_returns_401(client):
     resp = client.get("/inventory")
     assert resp.status_code == 401
+
+
+def test_out_of_stock_antibiotic_fails_closed_409_demo_mode(
+    client, doctor_headers, pharmacist_headers, owner_headers
+):
+    visit = client.post("/doctor/visit", json={
+        "patient_id": "test_oos_abx_001",
+        "symptoms": "fever",
+        "use_memory": False,
+    }, headers=doctor_headers)
+    assert visit.status_code == 200
+    rx_id = visit.json()["prescription"]["prescription_id"]
+
+    # Amoxicillin 500mg is seeded at qty=0
+    approve = client.post("/doctor/approve", json={
+        "prescription_id": rx_id,
+        "medicine_name": "Amoxicillin 500mg",
+    }, headers=doctor_headers)
+    assert approve.status_code == 200
+
+    inv_before = {
+        m["medicine_name"]: m["quantity"]
+        for m in client.get("/inventory", headers=pharmacist_headers).json()["inventory"]
+    }
+
+    disp = client.post(
+        "/pharmacy/dispense",
+        json={"prescription_id": rx_id},
+        headers=pharmacist_headers,
+    )
+    assert disp.status_code == 409
+    assert "out of stock" in disp.json()["detail"].lower()
+
+    # Zero other inventory items were decremented
+    inv_after = {
+        m["medicine_name"]: m["quantity"]
+        for m in client.get("/inventory", headers=pharmacist_headers).json()["inventory"]
+    }
+    assert inv_after == inv_before
+
+    # Prescription stays pending (not fulfilled with a random substitute)
+    pending = client.get("/pharmacy/pending", headers=pharmacist_headers).json()["pending"]
+    assert any(p["prescription_id"] == rx_id for p in pending)
+
+    audit = client.get("/admin/audit?page=1&page_size=10", headers=owner_headers).json()
+    assert any(
+        item["entity_id"] == rx_id and item["action"] == "dispense_blocked_out_of_stock"
+        for item in audit["items"]
+    )
+
+
+def test_out_of_stock_chronic_med_fails_closed_even_if_llm_fails(
+    client, doctor_headers, pharmacist_headers, monkeypatch
+):
+    from app.infrastructure.unit_of_work import UnitOfWork
+
+    with UnitOfWork(immediate_write=True) as uow:
+        uow.inventory.seed_if_missing([("ZeroChronicMed 10mg", 0, 5)])
+        uow.commit()
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("External LLM unavailable")
+
+    monkeypatch.setattr("app.services.llm.groq_chat", boom)
+
+    visit = client.post("/doctor/visit", json={
+        "patient_id": "test_oos_chronic_001",
+        "symptoms": "routine checkup",
+        "use_memory": False,
+    }, headers=doctor_headers)
+    rx_id = visit.json()["prescription"]["prescription_id"]
+    client.post("/doctor/approve", json={
+        "prescription_id": rx_id,
+        "medicine_name": "ZeroChronicMed 10mg",
+    }, headers=doctor_headers)
+
+    disp = client.post(
+        "/pharmacy/dispense",
+        json={"prescription_id": rx_id},
+        headers=pharmacist_headers,
+    )
+    assert disp.status_code == 409
+
+
+def test_llm_fallback_never_returns_pharmacy_substitute():
+    import json
+
+    from app.services.llm import _fallback_rule_engine
+
+    out = json.loads(_fallback_rule_engine(
+        "You are a pharmacist AI.",
+        "Amoxicillin 500mg is out of stock. Pick the best safe alternative.",
+    ))
+    assert "alternative" not in out
+    assert "substitute" not in out
+
+
+def test_inventory_persists_across_init_db_restart(client, doctor_headers, pharmacist_headers):
+    from app.db import init_db
+
+    rx_id = _create_approved_rx(client, doctor_headers, "test_restart_persist", "fever")
+    inv_before = {
+        m["medicine_name"]: m["quantity"]
+        for m in client.get("/inventory", headers=pharmacist_headers).json()["inventory"]
+    }
+    disp = client.post(
+        "/pharmacy/dispense",
+        json={"prescription_id": rx_id},
+        headers=pharmacist_headers,
+    )
+    assert disp.status_code == 200
+    med = disp.json()["dispensed_medicine"]
+    expected_qty = inv_before[med] - 1
+
+    # Simulate application restart calling init_db()
+    init_db()
+
+    inv_after_restart = {
+        m["medicine_name"]: m["quantity"]
+        for m in client.get("/inventory", headers=pharmacist_headers).json()["inventory"]
+    }
+    assert inv_after_restart[med] == expected_qty
+
+
+def test_atomic_stock_guard_prevents_negative_stock():
+    import pytest
+
+    from app.domain.prescription import InsufficientStockError, PrescriptionStatus
+    from app.infrastructure.unit_of_work import UnitOfWork
+
+    with UnitOfWork(immediate_write=True) as uow:
+        uow.inventory.seed_if_missing([("AtomicTestMed 10mg", 1, 1)])
+        uow.prescriptions.create(
+            prescription_id="rx_atom_1",
+            patient_id="p_atom",
+            medicine_name="AtomicTestMed 10mg",
+            dosage="OD",
+            notes="",
+            created_at="2026-01-01",
+            allergies=[],
+            current_meds=[],
+            status=PrescriptionStatus.APPROVED,
+        )
+        uow.prescriptions.create(
+            prescription_id="rx_atom_2",
+            patient_id="p_atom",
+            medicine_name="AtomicTestMed 10mg",
+            dosage="OD",
+            notes="",
+            created_at="2026-01-01",
+            allergies=[],
+            current_meds=[],
+            status=PrescriptionStatus.APPROVED,
+        )
+        uow.commit()
+
+    with UnitOfWork(immediate_write=True) as uow:
+        qty1, _ = uow.inventory.lock_and_decrement(
+            medicine_name="AtomicTestMed 10mg",
+            prescription_id="rx_atom_1",
+            idempotency_key="atom-1",
+            actor="pharmacist_demo",
+        )
+        uow.prescriptions.transition_status(
+            prescription_id="rx_atom_1",
+            expected_status=PrescriptionStatus.APPROVED,
+            target_status=PrescriptionStatus.DISPENSED,
+            expected_version=1,
+        )
+        uow.commit()
+    assert qty1 == 0
+
+    with pytest.raises(InsufficientStockError), UnitOfWork(immediate_write=True) as uow:
+        uow.inventory.lock_and_decrement(
+            medicine_name="AtomicTestMed 10mg",
+            prescription_id="rx_atom_2",
+            idempotency_key="atom-2",
+            actor="pharmacist_demo",
+        )
+
+    with UnitOfWork() as uow:
+        item = uow.inventory.get_item("AtomicTestMed 10mg")
+        rx2 = uow.prescriptions.get_by_id("rx_atom_2")
+        assert item is not None and item["quantity"] == 0
+        assert rx2 is not None and rx2["status"] == "approved"
+        assert uow.inventory.sum_movements("AtomicTestMed 10mg") == 0

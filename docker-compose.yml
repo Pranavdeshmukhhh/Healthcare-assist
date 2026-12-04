@@ -1,0 +1,67 @@
+# Local development stack ONLY (defaults to DEMO_MODE=true, bound to 127.0.0.1).
+# Setting DEMO_MODE=false without supplying a strong >=32-char random JWT_SECRET fails closed.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      # Local development defaults only — override via .env in shared/staging/prod environments
+      POSTGRES_USER: ${POSTGRES_USER:-clinic}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clinic}
+      POSTGRES_DB: ${POSTGRES_DB:-clinic}
+      CLINIC_APP_PASSWORD: ${CLINIC_APP_PASSWORD:-clinic_app_dev_password}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deployment/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clinic} -d ${POSTGRES_DB:-clinic}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DEMO_MODE: ${DEMO_MODE:-true}
+      MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-clinic}:${POSTGRES_PASSWORD:-clinic}@postgres:5432/${POSTGRES_DB:-clinic}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-clinic}:${POSTGRES_PASSWORD:-clinic}@postgres:5432/${POSTGRES_DB:-clinic}
+      CLINIC_APP_PASSWORD: ${CLINIC_APP_PASSWORD:-clinic_app_dev_password}
+      POSTGRES_USER: ${POSTGRES_USER:-clinic}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-demo-only-not-for-production}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+    command: ["sh", "-c", "alembic upgrade head && python scripts/provision_roles.py"]
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DEMO_MODE: ${DEMO_MODE:-true}
+      # Restricted runtime role (`clinic_app` has NOBYPASSRLS and DML-only grants; no DDL owner creds).
+      DATABASE_URL: postgresql+psycopg://clinic_app:${CLINIC_APP_PASSWORD:-clinic_app_dev_password}@postgres:5432/${POSTGRES_DB:-clinic}
+      OUTBOX_WORKER_ENABLED: ${OUTBOX_WORKER_ENABLED:-true}
+      OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-5}
+      RATELIMIT_ENABLED: ${RATELIMIT_ENABLED:-true}
+      # Local demo placeholder only — if DEMO_MODE=false is set, validate_for_startup() fails closed unless replaced
+      JWT_SECRET: ${JWT_SECRET:-local-dev-demo-only-not-for-production}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+volumes:
+  postgres_data:

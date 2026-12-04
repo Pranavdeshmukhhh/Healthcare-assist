@@ -3,13 +3,16 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "family-clinic-memory-assistant"
+name = "healthcare-assist"
 version = "0.3.0"
-description = "Family Clinic Memory Assistant — FastAPI + Hindsight + Groq"
+description = "Healthcare Assist — FastAPI + Hindsight + Groq"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi==0.115.12",
-    "uvicorn==0.34.2",
+    "fastapi>=0.165.0",
+    "uvicorn>=0.34.2",
+    "SQLAlchemy>=2.0.30,<3",
+    "alembic>=1.13.0,<2",
+    "psycopg[binary]>=3.2.0,<4",
     "hindsight-client",
     "groq",
     "python-dotenv",
@@ -18,8 +21,11 @@ dependencies = [
     "pydantic-settings>=2.0",
     "passlib[bcrypt]",
     "bcrypt>=4.0,<5",
-    "python-jose[cryptography]",
+    "PyJWT>=2.9.0,<3",
     "slowapi",
+    "opentelemetry-api>=1.25.0,<2",
+    "opentelemetry-sdk>=1.25.0,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.25.0,<2",
 ]
 
 [project.optional-dependencies]
@@ -53,5 +59,6 @@ warn_unused_ignores = true
 
 # ── pytest ───────────────────────────────────────────────────────────────────
 [tool.pytest.ini_options]
-testpaths = ["test_core.py", "tests"]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
 

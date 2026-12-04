@@ -3,7 +3,7 @@
 
   "amoxicillin": {
     "class": "aminopenicillin",
-    "brands": ["Mox", "Novamox", "Amoxil", "Wymox"],
+    "brands": ["Mox", "Novamox", "Amoxil", "Wymox", "Augmentin", "Clavam", "Amoxicillin+Clavulanate", "Co-amoxiclav"],
     "allergen_groups": ["penicillin", "beta_lactam"],
     "interactions": {
       "methotrexate": {"severity": "major", "reason": "Amoxicillin reduces methotrexate renal clearance → toxicity risk"},
@@ -137,7 +137,7 @@
 
   "cotrimoxazole": {
     "class": "sulfonamide_trimethoprim",
-    "brands": ["Bactrim", "Septran", "Cotrim"],
+    "brands": ["Bactrim", "Septran", "Cotrim", "Co-trimoxazole"],
     "allergen_groups": ["sulfa", "sulfonamide"],
     "interactions": {
       "warfarin":     {"severity": "major",    "reason": "CYP2C9 inhibition → major bleeding risk"},

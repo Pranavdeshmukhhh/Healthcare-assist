@@ -1,26 +1,21 @@
 """
-LLM service — Groq chat with a deterministic built-in fallback.
+LLM service — Groq chat (via typed provider + circuit breaker) with deterministic fallback.
 
 Design principle: Safety lives in code, not in prompts. The LLM explains;
-deterministic code decides.  The fallback rule engine ensures the doctor
+deterministic code decides. The fallback rule engine ensures the doctor
 workflow functions even with no API key.
 """
 import json
 import logging
+from typing import Any
 
-from groq import Groq
-
-from app.config import settings
+from app.integrations.base import ProviderError
+from app.integrations.groq_provider import groq_provider
 
 log = logging.getLogger("clinic.llm")
 
-# ── Groq client (None when key is absent or placeholder) ─────────────────────
-_groq_client: Groq | None = (
-    Groq(api_key=settings.GROQ_API_KEY) if settings.groq_configured else None
-)
 
-
-def parse_llm_json(raw: str) -> dict | list:
+def parse_llm_json(raw: str) -> dict[str, Any] | list[Any]:
     """
     Strip markdown code fences (``` or ```json) then parse JSON.
     Raises json.JSONDecodeError if the result is not valid JSON.
@@ -34,7 +29,10 @@ def parse_llm_json(raw: str) -> dict | list:
     cleaned = cleaned.strip()
     if cleaned.startswith("json"):
         cleaned = cleaned[4:].strip()
-    return json.loads(cleaned)
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, (dict, list)):
+        raise ValueError("Expected JSON object or array")
+    return parsed
 
 
 def _fallback_rule_engine(system_prompt: str, user_prompt: str) -> str:
@@ -42,32 +40,9 @@ def _fallback_rule_engine(system_prompt: str, user_prompt: str) -> str:
     Deterministic clinical rule engine used when Groq is unavailable.
     Returns a JSON string matching the same schema as a real Groq response.
     """
-    from app.services.inventory import get_in_stock_medicines  # local to avoid circular import
-
     prompt_lower = (user_prompt + " " + system_prompt).lower()
 
-    # ── Case 1: Pharmacy substitution request ─────────────────────────────────
-    if (
-        "substitution" in prompt_lower
-        or "alternative" in prompt_lower
-        or "pharmacist" in prompt_lower
-    ):
-        in_stock = get_in_stock_medicines()
-        alt_name = in_stock[0] if in_stock else "Paracetamol 500mg"
-        for med in in_stock:
-            ml = med.lower()
-            if "metformin" in ml or "paracetamol" in ml or "ibuprofen" in ml:
-                alt_name = med
-                break
-        return json.dumps({
-            "alternative": alt_name,
-            "reason": (
-                f"Selected safe in-stock therapeutic alternative ({alt_name})"
-                " from current inventory."
-            ),
-        })
-
-    # ── Case 2: Doctor visit ──────────────────────────────────────────────────
+    # ── Doctor visit ──────────────────────────────────────────────────────────
     has_diabetes_hist = "diabetes" in prompt_lower or "metformin" in prompt_lower
     has_allergy_penicillin = (
         ("penicillin" in prompt_lower and "allerg" in prompt_lower)
@@ -123,25 +98,29 @@ def _fallback_rule_engine(system_prompt: str, user_prompt: str) -> str:
 
 def groq_chat(system_prompt: str, user_prompt: str) -> str:
     """
-    Call Groq; fall back to the built-in rule engine on any failure.
+    Call Groq synchronously via typed GroqLLMProvider; fall back to built-in rule engine on failure.
     Never raises — always returns a usable string.
     """
-    if _groq_client:
-        try:
-            completion = _groq_client.chat.completions.create(
-                model=settings.GROQ_MODEL,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                temperature=0.4,
-                max_tokens=1500,
-            )
-            return completion.choices[0].message.content
-        except Exception as exc:
-            log.warning(
-                "⚠️ Groq API error (%s). Falling back to clinical decision logic.", exc
-            )
+    try:
+        return groq_provider.chat(system_prompt, user_prompt)
+    except ProviderError as exc:
+        log.info("🩺 Using built-in clinical rule engine (%s)", exc)
+        return _fallback_rule_engine(system_prompt, user_prompt)
+    except Exception as exc:
+        log.warning("⚠️ Unexpected Groq error (%s). Falling back to clinical decision logic.", exc)
+        return _fallback_rule_engine(system_prompt, user_prompt)
 
-    log.info("🩺 Using built-in clinical rule engine (Groq not configured or call failed)")
-    return _fallback_rule_engine(system_prompt, user_prompt)
+
+async def groq_chat_async(system_prompt: str, user_prompt: str) -> str:
+    """
+    Non-blocking async Groq call for FastAPI routes; never blocks the event loop.
+    Falls back to the deterministic clinical rule engine on failure.
+    """
+    try:
+        return await groq_provider.achat(system_prompt, user_prompt)
+    except ProviderError as exc:
+        log.info("🩺 Using built-in clinical rule engine (%s)", exc)
+        return _fallback_rule_engine(system_prompt, user_prompt)
+    except Exception as exc:
+        log.warning("⚠️ Unexpected async Groq error (%s). Falling back to clinical decision logic.", exc)
+        return _fallback_rule_engine(system_prompt, user_prompt)

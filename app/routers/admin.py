@@ -2,18 +2,22 @@
 Admin / utility endpoints.
   GET  /inventory                — all authenticated roles
   GET  /patients                 — all authenticated roles
+  GET  /medicines/lookup         — all authenticated roles; live RxNorm + OpenFDA + cache
   POST /medicines/alternatives   — doctor + pharmacist; rate-limited (LLM call)
   GET  /admin/audit              — owner only, paginated
 """
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import func, select
 
-from app.db import get_db
+from app.infrastructure.models import AuditLogModel
+from app.infrastructure.unit_of_work import UnitOfWork
 from app.models import MedicineQuery
-from app.services.auth import get_current_user, require_role
+from app.services.auth import require_role
+from app.services.drug_lookup import lookup_drug_online
 from app.services.inventory import get_inventory_list
-from app.services.llm import groq_chat, parse_llm_json
+from app.services.llm import groq_chat_async, parse_llm_json
 from app.services.rate_limit import rate_limit
 
 log = logging.getLogger("clinic.admin")
@@ -26,7 +30,7 @@ router = APIRouter(tags=["admin"])
 async def get_inventory(
     user: dict = Depends(require_role("doctor", "pharmacist", "owner")),
 ):
-    return {"inventory": get_inventory_list()}
+    return {"inventory": get_inventory_list(organization_id=user["organization_id"])}
 
 
 # ── GET /patients ─────────────────────────────────────────────────────────────
@@ -35,27 +39,9 @@ async def get_inventory(
 async def list_patients(
     user: dict = Depends(require_role("doctor", "pharmacist", "owner")),
 ):
-    with get_db() as conn:
-        rows = conn.execute("""
-            SELECT
-                p.patient_id,
-                p.medicine_name AS last_medicine,
-                p.dosage        AS last_dosage,
-                p.created_at    AS last_visit,
-                (
-                    SELECT COUNT(*) FROM prescriptions p2
-                    WHERE p2.patient_id = p.patient_id
-                ) AS visit_count
-            FROM prescriptions p
-            WHERE p.created_at = (
-                SELECT MAX(p3.created_at) FROM prescriptions p3
-                WHERE p3.patient_id = p.patient_id
-            )
-            GROUP BY p.patient_id
-            ORDER BY p.created_at DESC
-            LIMIT 50
-        """).fetchall()
-    return {"patients": [dict(r) for r in rows]}
+    with UnitOfWork(organization_id=user["organization_id"]) as uow:
+        patients = uow.patients.list_recent_patients(limit=50)
+    return {"patients": patients}
 
 
 # ── POST /medicines/alternatives ─────────────────────────────────────────────
@@ -83,7 +69,7 @@ async def medicine_alternatives(
         '[{"name": "Medicine Name Strength", "category": "Drug Class", "indication": "What it treats"}]'
     )
 
-    raw = groq_chat(system_msg, prompt)
+    raw = await groq_chat_async(system_msg, prompt)
 
     try:
         alternatives = parse_llm_json(raw)
@@ -94,7 +80,7 @@ async def medicine_alternatives(
             {"name": medicine_name, "category": "Original", "indication": "As prescribed"}
         ]
 
-    inventory = get_inventory_list()
+    inventory = get_inventory_list(organization_id=user["organization_id"])
     inv_map   = {item["medicine_name"].lower(): item for item in inventory}
 
     def _find_in_inv(name: str) -> dict | None:
@@ -134,6 +120,19 @@ async def medicine_alternatives(
     return {"medicine": medicine_name, "alternatives": result}
 
 
+# ── GET /medicines/lookup ────────────────────────────────────────────────────
+
+@router.get("/medicines/lookup")
+@rate_limit("30/minute")
+async def lookup_medicine(
+    request: Request,
+    name: str = Query(..., min_length=1, max_length=120, description="Drug generic or brand name"),
+    user: dict = Depends(require_role("doctor", "pharmacist", "owner")),
+):
+    """Return merged local KB + cached/live NIH RxNorm & OpenFDA drug safety sheet."""
+    return await lookup_drug_online(name)
+
+
 # ── GET /admin/audit ──────────────────────────────────────────────────────────
 
 @router.get("/admin/audit")
@@ -143,20 +142,67 @@ async def get_audit_log(
     page_size: int = Query(50, ge=1, le=200, description="Results per page"),
 ):
     """
-    Paginated audit log — owner only.
-    Returns entries in reverse-chronological order.
+    Paginated tenant-scoped audit log — owner only.
+    Returns entries in reverse-chronological order for the owner's organization.
     """
+    org_id = user["organization_id"]
     offset = (page - 1) * page_size
-    with get_db() as conn:
-        total = conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
-        rows  = conn.execute(
-            "SELECT * FROM audit_log ORDER BY timestamp DESC LIMIT ? OFFSET ?",
-            (page_size, offset),
-        ).fetchall()
+    with UnitOfWork(organization_id=org_id) as uow:
+        total = int(
+            uow.session.scalar(
+                select(func.count())
+                .select_from(AuditLogModel)
+                .where(AuditLogModel.organization_id == org_id)
+            )
+            or 0
+        )
+        rows = uow.session.scalars(
+            select(AuditLogModel)
+            .where(AuditLogModel.organization_id == org_id)
+            .order_by(AuditLogModel.timestamp.desc(), AuditLogModel.id.desc())
+            .limit(page_size)
+            .offset(offset)
+        ).all()
 
     return {
         "total": total,
         "page": page,
         "page_size": page_size,
-        "items": [dict(r) for r in rows],
+        "items": [
+            {
+                "id": r.id,
+                "organization_id": r.organization_id,
+                "timestamp": r.timestamp,
+                "actor": r.actor,
+                "role": r.role,
+                "action": r.action,
+                "entity": r.entity,
+                "entity_id": r.entity_id,
+                "details_json": r.details_json,
+                "prev_hash": r.prev_hash,
+                "event_hash": r.event_hash,
+            }
+            for r in rows
+        ],
     }
+
+
+@router.post("/admin/outbox/replay-skipped")
+async def replay_skipped_outbox_events(
+    user: dict = Depends(require_role("owner")),
+):
+    """Transition `skipped_disabled` outbox events for the caller's organization back to `pending`."""
+    org_id = user["organization_id"]
+    with UnitOfWork(immediate_write=True, organization_id=org_id) as uow:
+        replayed = uow.outbox.replay_skipped_disabled()
+        uow.add_audit(
+            actor=user["username"],
+            role=user["role"],
+            action="outbox_replay_skipped",
+            entity="outbox",
+            entity_id=org_id,
+            details={"replayed_count": replayed},
+        )
+        uow.commit()
+    log.info("🔁 REPLAY_SKIPPED │ org=%s │ count=%d", org_id, replayed)
+    return {"organization_id": org_id, "replayed_count": replayed}

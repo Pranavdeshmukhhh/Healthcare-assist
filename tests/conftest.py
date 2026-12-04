@@ -1,31 +1,42 @@
 """
 pytest configuration and shared fixtures.
 
-Sets DEMO_MODE=true, disables rate limiting, and uses a temp SQLite
-database so tests run without any real API keys and without touching
-the development clinic.db.
-
-These env vars MUST be set before any app module is imported — conftest.py
-is always executed first by pytest.
+Sets DEMO_MODE=true and disables rate limiting. Uses `DATABASE_URL` when set
+(e.g. PostgreSQL 16 service container in CI) or an isolated temp SQLite database.
 """
 import atexit
 import os
 import tempfile
 
 # ── Force demo mode — no Hindsight / Groq calls ───────────────────────────────
-os.environ["DEMO_MODE"]          = "true"
-os.environ["HINDSIGHT_API_KEY"]  = ""
-os.environ["GROQ_API_KEY"]       = ""
-os.environ["RATELIMIT_ENABLED"]  = "false"   # prevent spurious 429s in tests
+os.environ["DEMO_MODE"] = "true"
+os.environ["HINDSIGHT_API_KEY"] = ""
+os.environ["GROQ_API_KEY"] = ""
+os.environ["RATELIMIT_ENABLED"] = "false"
+os.environ["OUTBOX_WORKER_ENABLED"] = "false"
+os.environ.setdefault("JWT_SECRET", "test-secret-key-at-least-32-bytes-long-for-hs256")
 
-# ── Isolated temp database for the test session ───────────────────────────────
-_fd, _db_path = tempfile.mkstemp(suffix=".db", prefix="clinic_test_")
-os.close(_fd)
-os.environ["DB_PATH"] = _db_path
-atexit.register(os.unlink, _db_path)
+if not os.environ.get("DATABASE_URL"):
+    _fd, _db_path = tempfile.mkstemp(suffix=".db", prefix="clinic_test_")
+    os.close(_fd)
+    os.environ["DB_PATH"] = _db_path
 
-import pytest
-from fastapi.testclient import TestClient
+    def _cleanup_temp_db() -> None:
+        from app.infrastructure.database import dispose_all_engines
+
+        dispose_all_engines()
+        for ext in ("", "-wal", "-shm"):
+            path = _db_path + ext
+            if os.path.exists(path):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+    atexit.register(_cleanup_temp_db)
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 
 
 @pytest.fixture(scope="session")
