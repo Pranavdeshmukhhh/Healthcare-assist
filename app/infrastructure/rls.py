@@ -53,6 +53,8 @@ def enable_rls_policies(bind: Connection) -> None:
     if bind.dialect.name != "postgresql":
         return
     for table in RLS_TABLES:
+        if bind.execute(text("SELECT to_regclass(:tbl)"), {"tbl": f"public.{table}"}).scalar() is None:
+            continue
         for stmt in build_enable_rls_statements(table):
             bind.execute(text(stmt))
 
@@ -62,6 +64,8 @@ def disable_rls_policies(bind: Connection) -> None:
     if bind.dialect.name != "postgresql":
         return
     for table in reversed(RLS_TABLES):
+        if bind.execute(text("SELECT to_regclass(:tbl)"), {"tbl": f"public.{table}"}).scalar() is None:
+            continue
         bind.execute(text(f"DROP POLICY IF EXISTS tenant_isolation_{table} ON {table}"))
         bind.execute(text(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY"))
         bind.execute(text(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY"))
